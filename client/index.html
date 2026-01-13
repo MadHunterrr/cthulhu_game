@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title data-i18n="appTitle">Cthulhu VTT</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app">
+    <!-- Quick Join Section (Default View) -->
+    <div id="quick-join-section">
+      <div class="quick-join-container">
+        <h1 data-i18n="appTitle">Cthulhu VTT</h1>
+        <p class="subtitle" data-i18n="quickJoin.subtitle">Join a game session</p>
+        
+        <div class="join-form">
+          <input type="text" id="quick-nickname" data-i18n-placeholder="quickJoin.nicknamePlaceholder" placeholder="Your nickname" maxlength="30" />
+          <input type="text" id="quick-room-key" data-i18n-placeholder="quickJoin.roomKeyPlaceholder" placeholder="Room key (e.g., ABC12345)" maxlength="12" />
+          <button id="quick-join-btn" class="primary-btn" data-i18n="quickJoin.joinButton">Join Game</button>
+        </div>
+
+        <div class="divider">
+          <span data-i18n="quickJoin.orDivider">OR</span>
+        </div>
+
+        <button id="show-auth-btn" class="secondary-btn" data-i18n="quickJoin.loginRegisterButton">Login / Register</button>
+      </div>
+    </div>
+
+    <!-- Auth Section -->
+    <div id="auth-section" class="hidden">
+      <button id="back-to-quick-btn" class="back-btn" data-i18n="auth.backButton">← Back</button>
+      
+      <div class="auth-container">
+        <h1 data-i18n="appTitle">Cthulhu VTT</h1>
+        
+        <div id="login-form" class="auth-form">
+          <h2 data-i18n="auth.login.title">Login</h2>
+          <input type="text" id="login-username" data-i18n-placeholder="auth.login.usernamePlaceholder" placeholder="Username" />
+          <input type="password" id="login-password" data-i18n-placeholder="auth.login.passwordPlaceholder" placeholder="Password" />
+          <button id="login-btn" data-i18n="auth.login.loginButton">Login</button>
+          <p><span data-i18n="auth.login.noAccount">Don't have an account?</span> <a href="#" id="show-register" data-i18n="auth.login.registerLink">Register</a></p>
+        </div>
+
+        <div id="register-form" class="auth-form hidden">
+          <h2 data-i18n="auth.register.title">Register</h2>
+          <input type="text" id="register-username" data-i18n-placeholder="auth.register.usernamePlaceholder" placeholder="Username" />
+          <input type="email" id="register-email" data-i18n-placeholder="auth.register.emailPlaceholder" placeholder="Email" />
+          <input type="password" id="register-password" data-i18n-placeholder="auth.register.passwordPlaceholder" placeholder="Password" />
+          <button id="register-btn" data-i18n="auth.register.registerButton">Register</button>
+          <p><span data-i18n="auth.register.haveAccount">Already have an account?</span> <a href="#" id="show-login" data-i18n="auth.register.loginLink">Login</a></p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Main App Section -->
+    <div id="main-section" class="hidden">
+      <header>
+        <h1 data-i18n="appTitle">Cthulhu VTT</h1>
+        <div class="user-info">
+          <span id="current-user"></span>
+          <button id="logout-btn" data-i18n="main.logoutButton">Logout</button>
+        </div>
+      </header>
+
+      <!-- Room Selection -->
+      <div id="room-selection">
+        <!-- Worlds Section -->
+        <h2 data-i18n="worlds.title">Your Worlds</h2>
+        <div class="world-controls">
+          <button id="create-world-btn" data-i18n="worlds.createButton">Create World</button>
+        </div>
+        <div id="world-list"></div>
+
+        <!-- Rooms Section -->
+        <h2 data-i18n="rooms.title">Your Rooms</h2>
+        <div class="room-controls">
+          <input type="text" id="new-room-name" data-i18n-placeholder="rooms.newRoomPlaceholder" placeholder="Room name" />
+          <select id="room-world-select">
+            <option value="null" data-i18n="worlds.noWorldOption">No world (standalone room)</option>
+          </select>
+          <button id="create-room-btn" data-i18n="rooms.createButton">Create Room</button>
+        </div>
+        <div id="rooms-list"></div>
+        
+        <div class="room-key-info">
+          <p data-i18n="rooms.joinByKeyInfo"><strong>Join by key:</strong> Enter nickname and room key on the home page</p>
+        </div>
+      </div>
+
+      <!-- Room View -->
+      <div id="room-view" class="hidden">
+        <div class="room-header">
+          <div>
+            <h2 id="room-name">Room...</h2>
+            <div class="room-key-display">
+              <span data-i18n="room.shareKey">Share this key: </span>
+              <code id="room-key-value">LOADING...</code>
+              <button id="copy-room-key-btn" class="icon-btn" data-i18n-title="room.copyKeyTitle" title="Copy room key">📋</button>
+            </div>
+            <div class="display-name-control hidden" id="display-name-control">
+              <label data-i18n="room.yourDisplayName">Your display name:</label>
+              <input type="text" id="display-name-input" maxlength="30" />
+              <button id="update-name-btn" class="icon-btn" data-i18n-title="room.updateNameTitle" title="Update name">✓</button>
+            </div>
+          </div>
+          <div class="room-header-actions">
+            <button id="upload-background-btn" class="hidden" title="Upload room background">🖼️ Background</button>
+            <button id="toggle-editor-btn" class="hidden" data-i18n="room.editorMode">Editor Mode</button>
+            <button id="delete-room-btn" class="hidden danger-btn" data-i18n="room.deleteRoomButton">Delete Room</button>
+            <button id="leave-room-btn" data-i18n="room.leaveButton">Leave Room</button>
+          </div>
+        </div>
+
+        <!-- Main Tab Navigation -->
+        <div class="main-tabs">
+          <button id="scenes-tab" class="main-tab-btn active" data-i18n="room.scenesTab">Scenes</button>
+          <button id="characters-tab" class="main-tab-btn" data-i18n="room.charactersTab">Player Cards</button>
+        </div>
+
+        <div class="room-content">
+          <!-- Map/Scene Area -->
+          <div class="scene-area">
+            <!-- Scene Tabs (Top) -->
+            <div id="scene-tabs" class="scene-tabs">
+              <div class="tabs-container">
+                <button class="tab-btn active" data-scene-id="default">
+                  <span>Default Scene</span>
+                </button>
+                <button id="add-scene-btn" class="tab-btn add-btn hidden" title="Add Scene">+</button>
+              </div>
+            </div>
+
+            <!-- Content Area -->
+            <div class="scene-content-wrapper">
+              <!-- SubScene Tabs (Left) -->
+              <div id="subscene-tabs" class="subscene-tabs">
+                <button class="tab-btn vertical active" data-subscene-id="default">
+                  <span>Main</span>
+                </button>
+                <button id="add-subscene-btn" class="tab-btn vertical add-btn hidden" title="Add SubScene">+</button>
+              </div>
+
+              <!-- Scene Display -->
+              <div id="scene-canvas">
+                <div id="scene-resource-display">
+                  <!-- Scene resource (image/map) will be displayed here -->
+                  <p class="placeholder" data-i18n="room.scenePlaceholder">Scene area - map will be displayed here</p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Player Cards Area -->
+          <div id="characters-area" class="characters-area hidden">
+            <div class="character-list-sidebar">
+              <h3 data-i18n="room.playerCards">Player Cards</h3>
+              <div id="character-list"></div>
+            </div>
+            <div id="character-sheet-container" class="character-sheet-container">
+              <p class="placeholder" data-i18n="room.selectCharacter">Select a character to view their card</p>
+            </div>
+          </div>
+
+          <!-- Sidebar -->
+          <div class="sidebar">
+            <!-- Participants -->
+            <div class="panel">
+              <h3 data-i18n="room.participantsTitle">Participants</h3>
+              <ul id="participants-list"></ul>
+            </div>
+
+            <!-- Dice Roller -->
+            <div class="panel">
+              <h3 data-i18n="room.diceRollerTitle">Dice Roller</h3>
+              <div class="dice-controls">
+                <div id="dice-buttons" class="dice-buttons">
+                  <!-- Dice buttons will be generated here -->
+                </div>
+                <input type="number" id="skill-value" data-i18n-placeholder="room.skillPlaceholder" placeholder="Skill %" min="1" max="100" />
+                <button id="roll-btn" data-i18n="room.rollButton">Roll</button>
+              </div>
+              <div id="dice-results"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Messages -->
+    <div id="message-container"></div>
+  </div>
+
+  <script src="https://cdn.socket.io/4.6.1/socket.io.min.js"></script>
+  <script type="module" src="main.js"></script>
+</body>
+</html>

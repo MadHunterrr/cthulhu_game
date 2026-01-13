@@ -1,0 +1,695 @@
+import { api } from './api.js';
+import { socket } from './socket.js';
+import { i18n } from './i18n.js';
+import { roomEditor } from './roomEditor.js';
+import { characterSheet } from './characterSheet.js';
+import { worldManager } from './worldManager.js';
+
+// State
+let currentUser = null;
+let currentRoom = null;
+let token = null;
+let isAnonymous = false;
+let anonymousNickname = null;
+
+// DOM Elements
+const quickJoinSection = document.getElementById('quick-join-section');
+const authSection = document.getElementById('auth-section');
+const mainSection = document.getElementById('main-section');
+const loginForm = document.getElementById('login-form');
+const registerForm = document.getElementById('register-form');
+const roomSelection = document.getElementById('room-selection');
+const roomView = document.getElementById('room-view');
+
+// Initialize app
+function init() {
+  // Initialize i18n
+  i18n.init();
+  
+  setupQuickJoinListeners();
+  setupAuthListeners();
+  setupRoomListeners();
+  // Don't call setupSocketListeners here - it will be called after socket connects
+
+  // Check for stored token
+  const storedToken = localStorage.getItem('token');
+  const storedUser = localStorage.getItem('user');
+
+  if (storedToken && storedUser) {
+    token = storedToken;
+    currentUser = JSON.parse(storedUser);
+    api.setToken(token);
+    showMainSection();
+    socket.connect(token);
+    // Set up socket listeners after connection
+    setupSocketListeners();
+  }
+}
+
+// Quick join listeners
+function setupQuickJoinListeners() {
+  document.getElementById('show-auth-btn').addEventListener('click', () => {
+    quickJoinSection.classList.add('hidden');
+    authSection.classList.remove('hidden');
+  });
+
+  document.getElementById('back-to-quick-btn').addEventListener('click', () => {
+    authSection.classList.add('hidden');
+    quickJoinSection.classList.remove('hidden');
+  });
+
+  document.getElementById('quick-join-btn').addEventListener('click', handleQuickJoin);
+  
+  // Allow Enter key to submit
+  document.getElementById('quick-room-key').addEventListener('keypress', (e) => {
+    if (e.key === 'Enter') handleQuickJoin();
+  });
+}
+
+async function handleQuickJoin() {
+  const nickname = document.getElementById('quick-nickname').value.trim();
+  const roomKey = document.getElementById('quick-room-key').value.trim().toUpperCase();
+
+  if (!nickname) {
+    showMessage(i18n.t('messages.enterNickname'), 'error');
+    return;
+  }
+
+  if (!roomKey) {
+    showMessage(i18n.t('messages.enterRoomKey'), 'error');
+    return;
+  }
+
+  // Validate room key format (8 alphanumeric characters)
+  if (!/^[A-Z0-9]{8}$/.test(roomKey)) {
+    showMessage(i18n.t('messages.invalidRoomKey'), 'error');
+    return;
+  }
+
+  try {
+    // Get room info without authentication
+    const response = await api.getRoomByKey(roomKey);
+    
+    if (!response.room || !response.room.unique_key) {
+      showMessage(i18n.t('messages.invalidRoomData'), 'error');
+      return;
+    }
+    
+    isAnonymous = true;
+    anonymousNickname = nickname;
+    currentRoom = response.room;
+
+    // Show room view first with initial data
+    showRoomViewAnonymous();
+
+    // Connect as anonymous user and wait for connection
+    socket.connectAnonymous(nickname);
+    
+    // Listen for connection before joining
+    socket.socket.once('connect', () => {
+      console.log('Socket connected, setting up listeners...');
+      // Set up socket listeners now that socket is connected
+      setupSocketListeners();
+      
+      // Now join the room
+      socket.joinRoom(null, roomKey);
+      showMessage(`${i18n.t('messages.joined')} ${response.room.name}`, 'success');
+    });
+    
+  } catch (error) {
+    showMessage(error.message || i18n.t('messages.failedToJoinRoom'), 'error');  }
+}
+
+// Auth listeners
+function setupAuthListeners() {
+  document.getElementById('show-register').addEventListener('click', (e) => {
+    e.preventDefault();
+    loginForm.classList.add('hidden');
+    registerForm.classList.remove('hidden');
+  });
+
+  document.getElementById('show-login').addEventListener('click', (e) => {
+    e.preventDefault();
+    registerForm.classList.add('hidden');
+    loginForm.classList.remove('hidden');
+  });
+
+  document.getElementById('login-btn').addEventListener('click', handleLogin);
+  document.getElementById('register-btn').addEventListener('click', handleRegister);
+  document.getElementById('logout-btn').addEventListener('click', handleLogout);
+}
+
+async function handleLogin() {
+  const username = document.getElementById('login-username').value;
+  const password = document.getElementById('login-password').value;
+
+  try {
+    const response = await api.login(username, password);
+    token = response.token;
+    currentUser = response.user;
+
+    localStorage.setItem('token', token);
+    localStorage.setItem('user', JSON.stringify(currentUser));
+
+    api.setToken(token);
+    showMainSection();
+    socket.connect(token);
+    // Set up socket listeners after connection
+    setupSocketListeners();
+    showMessage(i18n.t('messages.loginSuccessful'), 'success');
+  } catch (error) {
+    showMessage(error.message || i18n.t('messages.loginFailed'), 'error');
+  }
+}
+
+async function handleRegister() {
+  const username = document.getElementById('register-username').value;
+  const email = document.getElementById('register-email').value;
+  const password = document.getElementById('register-password').value;
+
+  try {
+    await api.register(username, email, password);
+    showMessage(i18n.t('messages.registerSuccessful'), 'success');
+
+    registerForm.classList.add('hidden');
+    loginForm.classList.remove('hidden');
+  } catch (error) {
+    showMessage(error.message || i18n.t('messages.registerFailed'), 'error');
+  }
+}
+
+function handleLogout() {
+  localStorage.removeItem('token');
+  localStorage.removeItem('user');
+  token = null;
+  currentUser = null;
+  isAnonymous = false;
+  anonymousNickname = null;
+  socket.disconnect();
+  quickJoinSection.classList.remove('hidden');
+  mainSection.classList.add('hidden');
+}
+
+// Room listeners
+function setupRoomListeners() {
+  document.getElementById('create-world-btn').addEventListener('click', () => {
+    worldManager.createWorld();
+  });
+  document.getElementById('create-room-btn').addEventListener('click', handleCreateRoom);
+  document.getElementById('leave-room-btn').addEventListener('click', handleLeaveRoom);  document.getElementById('delete-room-btn').addEventListener('click', handleDeleteRoom);  document.getElementById('delete-room-btn').addEventListener('click', handleDeleteRoom);
+  document.getElementById('roll-btn').addEventListener('click', handleRollDice);
+  
+  // Setup dice button selection (using event delegation)
+  document.addEventListener('click', (e) => {
+    if (e.target.classList.contains('dice-btn') && !e.target.classList.contains('add-dice-btn')) {
+      // Remove selection from all dice buttons
+      document.querySelectorAll('.dice-btn').forEach(btn => btn.classList.remove('selected'));
+      // Select clicked button
+      e.target.classList.add('selected');
+    }
+  });
+}
+
+async function handleCreateRoom() {
+  const name = document.getElementById('new-room-name').value;
+
+  if (!name) {
+    showMessage(i18n.t('messages.enterRoomName'), 'error');
+    return;
+  }
+
+  // Get world selection if world selector exists
+  let worldId = null;
+  const worldSelect = document.getElementById('room-world-select');
+  if (worldSelect && worldSelect.value !== 'null') {
+    worldId = parseInt(worldSelect.value);
+  }
+
+  try {
+    const response = await api.createRoom(name, worldId);
+    showMessage(`${i18n.t('messages.roomCreated')} ${response.room.unique_key}`, 'success');
+    document.getElementById('new-room-name').value = '';
+    loadRooms();
+  } catch (error) {
+    showMessage(error.message || i18n.t('messages.failedToCreateRoom'), 'error');
+  }
+}
+
+async function loadRooms() {
+  try {
+    const response = await api.getMyRooms();
+    const roomsList = document.getElementById('rooms-list');
+    roomsList.innerHTML = '';
+
+    response.rooms.forEach(room => {
+      const roomEl = document.createElement('div');
+      roomEl.className = 'room-item';
+      roomEl.innerHTML = `
+        <span>${room.name}</span>
+        <button class="join-room-btn" data-room-id="${room.id}">Join</button>
+      `;
+      
+      // Add listener directly to avoid memory leaks
+      const joinBtn = roomEl.querySelector('.join-room-btn');
+      joinBtn.onclick = () => handleJoinRoom(room.id);
+      
+      roomsList.appendChild(roomEl);
+    });
+  } catch (error) {
+    showMessage(error.message || i18n.t('messages.failedToLoadRooms'), 'error');
+  }
+}
+
+async function handleJoinRoom(roomId) {
+  try {
+    await api.joinRoom(roomId);
+    const response = await api.getRoomById(roomId);
+    currentRoom = response.room;
+    
+    // Check if user is host for UI setup
+    const isHost = currentUser && currentRoom.host_id === currentUser.id;
+    showRoomView(isHost);
+    
+    // Join socket room - onRoomState will initialize editor
+    socket.joinRoom(roomId);
+  } catch (error) {
+    showMessage(error.message || i18n.t('messages.failedToJoinRoom'), 'error');
+  }
+}
+
+function handleLeaveRoom() {
+  if (currentRoom) {
+    socket.leaveRoom(currentRoom.id);
+    roomEditor.cleanup();
+    characterSheet.cleanup();
+    currentRoom = null;
+    
+    if (isAnonymous) {
+      socket.disconnect();
+      isAnonymous = false;
+      anonymousNickname = null;
+      // Restore header visibility
+      document.querySelector('header').style.display = 'flex';
+      quickJoinSection.classList.remove('hidden');
+      roomView.classList.add('hidden');
+      mainSection.classList.add('hidden');
+    } else {
+      showRoomSelection();
+    }
+  }
+}
+
+async function handleDeleteRoom() {
+  if (!currentRoom) return;
+
+  // Confirm deletion
+  if (!confirm(i18n.t('messages.deleteRoomConfirm'))) {
+    return;
+  }
+
+  try {
+    // Delete the room via API
+    await api.deleteRoom(currentRoom.id);
+    
+    // Disconnect from socket
+    socket.leaveRoom(currentRoom.id);
+    roomEditor.cleanup();
+    
+    showMessage(i18n.t('messages.roomDeleted'), 'success');
+    
+    currentRoom = null;
+    
+    // Return to room list
+    showRoomSelection();
+  } catch (error) {
+    showMessage(error.message || i18n.t('messages.failedToDeleteRoom'), 'error');
+  }
+}
+
+function handleRollDice() {
+  if (!currentRoom) return;
+
+  // Get selected dice button
+  const selectedDiceBtn = document.querySelector('.dice-btn.selected');
+  if (!selectedDiceBtn) {
+    showMessage(i18n.t('messages.selectDiceFirst'), 'error');
+    return;
+  }
+  
+  const diceValue = selectedDiceBtn.dataset.diceValue;
+  const diceType = `d${diceValue}`;
+  const skillValue = document.getElementById('skill-value').value;
+
+  socket.rollDice(currentRoom.id, diceType, skillValue ? parseInt(skillValue) : null);
+}
+
+// Socket listeners
+function setupSocketListeners() {
+  console.log('Setting up main socket listeners...');
+  
+  socket.onRoomState((data) => {
+    console.log('Room state received:', data);
+    console.log('Room unique_key:', data.room?.unique_key);
+    console.log('Is anonymous:', isAnonymous, 'currentUser:', currentUser);
+    
+    // Update current room data
+    currentRoom = data.room;
+    
+    // Update UI elements
+    const roomNameEl = document.getElementById('room-name');
+    const roomKeyEl = document.getElementById('room-key-value');
+    
+    console.log('Room key element found:', !!roomKeyEl);
+    
+    if (roomNameEl) {
+      roomNameEl.textContent = data.room.name;
+      console.log('Set room name to:', data.room.name);
+    }
+    
+    if (roomKeyEl) {
+      const keyValue = data.room.unique_key || 'NO-KEY';
+      roomKeyEl.textContent = keyValue;
+      console.log('Set room key to:', keyValue);
+    } else {
+      console.error('Room key element not found!');
+      showMessage(i18n.t('messages.roomKeyElementNotFound'), 'error');
+    }
+
+    updateParticipants(data.participants);
+    
+    // Setup copy button with error handling
+    setupCopyButton(data.room.unique_key);
+    
+    // Initialize room editor for all users with config
+    const isHost = !isAnonymous && currentUser && data.room.host_id === currentUser.id;
+    console.log('Initializing roomEditor - isHost:', isHost, 'hasConfig:', !!data.config);
+    
+    // Setup display name control for host
+    setupDisplayNameControl(isHost);
+    
+    // Get display name for anonymous users (use the nickname they entered when joining)
+    const displayName = isAnonymous ? anonymousNickname : null;
+    
+    // Initialize character sheet for all users (including anonymous)
+    const charactersTab = document.getElementById('characters-tab');
+    if (isAnonymous) {
+      console.log('Initializing for anonymous user with display name:', displayName);
+      roomEditor.init(data.room, false, data.config);
+      characterSheet.init(data.room, false, null, displayName);
+      if (charactersTab) charactersTab.style.display = 'block';
+    } else if (currentUser && data.room.host_id === currentUser.id) {
+      // Authenticated host
+      console.log('Initializing roomEditor for authenticated host');
+      roomEditor.init(data.room, true, data.config);
+      characterSheet.init(data.room, true, currentUser, null);
+      if (charactersTab) charactersTab.style.display = 'block';
+    } else {
+      // Authenticated non-host
+      console.log('Initializing roomEditor for authenticated non-host');
+      roomEditor.init(data.room, false, data.config);
+      characterSheet.init(data.room, false, currentUser, null);
+      if (charactersTab) charactersTab.style.display = 'block';
+    }
+  });
+
+  socket.onRollResult((data) => {
+    displayRollResult(data);
+  });
+
+  socket.onUserJoined((data) => {
+    showMessage(`${data.username} ${i18n.t('messages.userJoined')}`, 'info');
+  });
+
+  socket.onUserLeft((data) => {
+    showMessage(`${data.username} ${i18n.t('messages.userLeft')}`, 'info');
+  });
+
+  socket.onParticipantsUpdate((data) => {
+    updateParticipants(data.participants);
+  });
+
+  socket.onNameChanged((data) => {
+    showMessage(`${data.oldName} ${i18n.t('messages.nameChanged')} ${data.newName}`, 'info');
+  });
+
+  socket.onCharacterCreated((data) => {
+    // Reload characters when a new one is created
+    if (characterSheet && characterSheet.currentRoom) {
+      characterSheet.loadCharacters();
+    }
+  });
+
+  socket.onCharacterUpdated((data) => {
+    // Update character in real-time when it's updated
+    if (characterSheet && characterSheet.currentRoom) {
+      if (data.character) {
+        characterSheet.characters.set(data.character.id, data.character);
+        characterSheet.renderCharacterList();
+        // If the updated character is currently selected, refresh the view
+        if (characterSheet.selectedCharacterId === data.character.id) {
+          characterSheet.renderCharacterSheet(data.character);
+        }
+      }
+    }
+  });
+
+  socket.onBackgroundUpdate((data) => {
+    // Update room background when changed by host
+    if (roomEditor && roomEditor.roomConfig) {
+      roomEditor.roomConfig.backgroundImage = data.backgroundImage;
+      roomEditor.applyRoomBackground();
+    }
+  });
+
+  socket.onError((data) => {
+    showMessage(data.message, 'error');
+  });
+}
+
+// UI functions
+function showAuthSection() {
+  quickJoinSection.classList.add('hidden');
+  authSection.classList.remove('hidden');
+  mainSection.classList.add('hidden');
+}
+
+function showMainSection() {
+  quickJoinSection.classList.add('hidden');
+  authSection.classList.add('hidden');
+  mainSection.classList.remove('hidden');
+  document.getElementById('current-user').textContent = currentUser.username;
+  worldManager.initialize();
+  loadRooms();
+  showRoomSelection();
+}
+
+function showRoomSelection() {
+  roomSelection.classList.remove('hidden');
+  roomView.classList.add('hidden');
+}
+
+function showRoomView(isHost = false) {
+  roomSelection.classList.add('hidden');
+  roomView.classList.remove('hidden');
+  
+  // Add host-view class if user is host
+  if (isHost) {
+    roomView.classList.add('host-view');
+  } else {
+    roomView.classList.remove('host-view');
+  }
+   
+  setupRoomKeyInfo();
+}
+
+function showRoomViewAnonymous() {
+  console.log('showRoomViewAnonymous called with currentRoom:', currentRoom);
+  
+  quickJoinSection.classList.add('hidden');
+  mainSection.classList.remove('hidden');
+  roomSelection.classList.add('hidden');
+  roomView.classList.remove('hidden');
+  
+  // Anonymous users are never hosts
+  roomView.classList.remove('host-view');
+  
+  // Hide authenticated-only elements
+  const header = document.querySelector('header');
+  if (header) header.style.display = 'none';
+  
+  setupRoomKeyInfo();
+}
+
+function setupRoomKeyInfo()
+{
+  // Update room display with current room data
+  const roomNameEl = document.getElementById('room-name');
+  const roomKeyEl = document.getElementById('room-key-value');
+  
+  console.log('Found elements - name:', !!roomNameEl, 'key:', !!roomKeyEl);
+  
+  if (roomNameEl && currentRoom) {
+    roomNameEl.textContent = currentRoom.name;
+    console.log('Set initial room name to:', currentRoom.name);
+  }
+  
+  if (roomKeyEl && currentRoom && currentRoom.unique_key) {
+    roomKeyEl.textContent = currentRoom.unique_key;
+    console.log('Set initial room key to:', currentRoom.unique_key);
+  } else {
+    console.log('Cannot set room key - element:', !!roomKeyEl, 'currentRoom:', !!currentRoom, 'unique_key:', currentRoom?.unique_key);
+  }
+  
+  // Setup copy button
+  if (currentRoom && currentRoom.unique_key) {
+    setupCopyButton(currentRoom.unique_key);
+  }
+}
+
+function updateParticipants(participants) {
+  const list = document.getElementById('participants-list');
+  list.innerHTML = '';
+
+  participants.forEach(participant => {
+    const li = document.createElement('li');
+    li.className = 'participant-item';
+    
+    const roleClass = participant.role === 'host' ? 'role-host' : 
+                      participant.role === 'player' ? 'role-player' : 'role-guest';
+    const roleLabel = participant.role === 'host' ? '👑' : 
+                      participant.role === 'player' ? '🎮' : '👤';
+    
+    li.innerHTML = `
+      <span class="participant-name">${participant.username}</span>
+      <span class="participant-role ${roleClass}">${roleLabel}</span>
+    `;
+    list.appendChild(li);
+  });
+}
+
+function displayRollResult(data) {
+  const resultsDiv = document.getElementById('dice-results');
+  const resultEl = document.createElement('div');
+  resultEl.className = `roll-result ${data.resultType || ''}`;
+
+  let resultText = `${data.username} rolled ${data.diceType}: `;
+
+  if (data.result !== undefined) {
+    resultText += data.result;
+    if (data.resultType) {
+      resultText += ` (${data.resultType.replace('_', ' ')})`;
+    }
+  } else if (data.rolls) {
+    resultText += `[${data.rolls.join(', ')}] = ${data.total}`;
+  }
+
+  resultEl.textContent = resultText;
+  resultsDiv.prepend(resultEl);
+
+  // Keep only last 10 results
+  while (resultsDiv.children.length > 10) {
+    resultsDiv.removeChild(resultsDiv.lastChild);
+  }
+}
+
+function showMessage(message, type = 'info') {
+  const container = document.getElementById('message-container');
+  const messageEl = document.createElement('div');
+  messageEl.className = `message ${type}`;
+  messageEl.textContent = message;
+
+  container.appendChild(messageEl);
+
+  setTimeout(() => {
+    messageEl.remove();
+  }, 5000);
+}
+
+function setupCopyButton(roomKey) {
+  const copyBtn = document.getElementById('copy-room-key-btn');
+  if (!copyBtn || !roomKey) return;
+  
+  // Use onclick to prevent duplicate listeners
+  copyBtn.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(roomKey);
+      showMessage(i18n.t('messages.roomKeyCopied'), 'success');
+    } catch (error) {
+      // Fallback for browsers without clipboard API
+      const textArea = document.createElement('textarea');
+      textArea.value = roomKey;
+      textArea.style.position = 'fixed';
+      textArea.style.opacity = '0';
+      document.body.appendChild(textArea);
+      textArea.select();
+      try {
+        document.execCommand('copy');
+        showMessage(i18n.t('messages.roomKeyCopied'), 'success');
+      } catch (err) {
+        showMessage(i18n.t('messages.failedToCopyRoomKey'), 'error');
+      }
+      document.body.removeChild(textArea);
+    }
+  };
+}
+
+function setupDisplayNameControl(isHost) {
+  const control = document.getElementById('display-name-control');
+  const input = document.getElementById('display-name-input');
+  const updateBtn = document.getElementById('update-name-btn');
+
+  if (!control || !input || !updateBtn) return;
+
+  if (isHost) {
+    control.classList.remove('hidden');
+    
+    // Set current name
+    if (isAnonymous) {
+      input.value = anonymousNickname || '';
+    } else if (currentUser) {
+      input.value = currentUser.username || '';
+    }
+
+    // Use onclick to prevent duplicate listeners
+    updateBtn.onclick = handleUpdateDisplayName;
+    
+    // Handle enter key
+    input.onkeypress = (e) => {
+      if (e.key === 'Enter') {
+        handleUpdateDisplayName();
+      }
+    };
+  } else {
+    control.classList.add('hidden');
+  }
+}
+
+function handleUpdateDisplayName() {
+  if (!currentRoom) return;
+
+  const input = document.getElementById('display-name-input');
+  const newName = input.value.trim();
+
+  if (!newName) {
+    showMessage(i18n.t('messages.enterDisplayName'), 'error');
+    return;
+  }
+
+  if (newName.length > 30) {
+    showMessage(i18n.t('messages.nameTooLong'), 'error');
+    return;
+  }
+
+  // Update current user name locally
+  if (isAnonymous) {
+    anonymousNickname = newName;
+  } else if (currentUser) {
+    currentUser.username = newName;
+  }
+
+  // Send update to server
+  socket.updateDisplayName(currentRoom.id, newName);
+}
+
+// Start the app
+init();

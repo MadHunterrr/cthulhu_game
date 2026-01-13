@@ -1,0 +1,240 @@
+{
+  "investigatorInfo": {
+    "name": "",
+    "occupation": "",
+    "age": 0,
+    "sex": "",
+    "residence": "",
+    "birthplace": "",
+    "portrait": "",
+    "status":"alive"
+  },
+  "characteristics": {
+    "strength": {
+      "value": 50,
+      "half": 25,
+      "fifth": 10
+    },
+    "constitution": {
+      "value": 50,
+      "half": 25,
+      "fifth": 10
+    },
+    "size": {
+      "value": 50,
+      "half": 25,
+      "fifth": 10
+    },
+    "dexterity": {
+      "value": 50,
+      "half": 25,
+      "fifth": 10
+    },
+    "appearance": {
+      "value": 50,
+      "half": 25,
+      "fifth": 10
+    },
+    "intelligence": {
+      "value": 50,
+      "half": 25,
+      "fifth": 10
+    },
+    "power": {
+      "value": 50,
+      "half": 25,
+      "fifth": 10
+    },
+    "education": {
+      "value": 50,
+      "half": 25,
+      "fifth": 10
+    }
+  },
+  "derivedAttributes": {
+    "hitPoints": {
+      "current": 10,
+      "maximum": 10
+    },
+    "sanityPoints": {
+      "current": 50,
+      "maximum": 99,
+      "startingValue": 50
+    },
+    "magicPoints": {
+      "current": 10,
+      "maximum": 10
+    },
+    "luck": {
+      "current": 50,
+      "maximum": 50
+    },
+    "movementRate": 8,
+    "build": 0,
+    "damageBonus": "0"
+  },
+  "skills": {
+    "accounting": { "base": 5, "value": 5, "checked": false },
+    "anthropology": { "base": 1, "value": 1, "checked": false },
+    "appraise": { "base": 5, "value": 5, "checked": false },
+    "archaeology": { "base": 1, "value": 1, "checked": false },
+    "artCraft": [
+      { "specialty": "", "base": 5, "value": 5, "checked": false }
+    ],
+    "charm": { "base": 15, "value": 15, "checked": false },
+    "climb": { "base": 20, "value": 20, "checked": false },
+    "creditRating": { "base": 0, "value": 0, "checked": false },
+    "cthulhuMythos": { "base": 0, "value": 0, "checked": false },
+    "disguise": { "base": 5, "value": 5, "checked": false },
+    "dodge": { "base": 0, "value": 0, "checked": false },
+    "driveAuto": { "base": 20, "value": 20, "checked": false },
+    "electricalRepair": { "base": 10, "value": 10, "checked": false },
+    "fastTalk": { "base": 5, "value": 5, "checked": false },
+    "fighting": [
+      { "specialty": "Brawl", "base": 25, "value": 25, "checked": false }
+    ],
+    "firearms": [
+      { "specialty": "Handgun", "base": 20, "value": 20, "checked": false },
+      { "specialty": "Rifle/Shotgun", "base": 25, "value": 25, "checked": false }
+    ],
+    "firstAid": { "base": 30, "value": 30, "checked": false },
+    "history": { "base": 5, "value": 5, "checked": false },
+    "intimidate": { "base": 15, "value": 15, "checked": false },
+    "jump": { "base": 20, "value": 20, "checked": false },
+    "languageOwn": { "base": 0, "value": 0, "checked": false },
+    "languageOther": [
+      { "language": "", "base": 1, "value": 1, "checked": false }
+    ],
+    "law": { "base": 5, "value": 5, "checked": false },
+    "libraryUse": { "base": 20, "value": 20, "checked": false },
+    "listen": { "base": 20, "value": 20, "checked": false },
+    "locksmith": { "base": 1, "value": 1, "checked": false },
+    "mechanicalRepair": { "base": 10, "value": 10, "checked": false },
+    "medicine": { "base": 1, "value": 1, "checked": false },
+    "naturalWorld": { "base": 10, "value": 10, "checked": false },
+    "navigate": { "base": 10, "value": 10, "checked": false },
+    "occult": { "base": 5, "value": 5, "checked": false },
+    "operateHeavyMachinery": { "base": 1, "value": 1, "checked": false },
+    "persuade": { "base": 10, "value": 10, "checked": false },
+    "pilot": [
+      { "specialty": "", "base": 1, "value": 1, "checked": false }
+    ],
+    "psychology": { "base": 10, "value": 10, "checked": false },
+    "psychoanalysis": { "base": 1, "value": 1, "checked": false },
+    "ride": { "base": 5, "value": 5, "checked": false },
+    "science": [
+      { "specialty": "", "base": 1, "value": 1, "checked": false }
+    ],
+    "sleightOfHand": { "base": 10, "value": 10, "checked": false },
+    "spotHidden": { "base": 25, "value": 25, "checked": false },
+    "stealth": { "base": 20, "value": 20, "checked": false },
+    "survival": [
+      { "specialty": "", "base": 10, "value": 10, "checked": false }
+    ],
+    "swim": { "base": 20, "value": 20, "checked": false },
+    "throw": { "base": 20, "value": 20, "checked": false },
+    "track": { "base": 10, "value": 10, "checked": false }
+  },
+  "combat": {
+    "weapons": [
+      {
+        "name": "Unarmed",
+        "skill": "Fighting (Brawl)",
+        "damage": "1D3 + DB",
+        "range": "Touch",
+        "attacks": 1,
+        "ammo": "-",
+        "malfunction": "-"
+      }
+    ],
+    "armorRating": 0,
+    "armorDescription": "None"
+  },
+  "backstory": {
+    "personalDescription": {
+      "description": "",
+      "traitsIdeology": ""
+    },
+    "significantPeople": {
+      "description": "",
+      "reason": ""
+    },
+    "meaningfulLocations": {
+      "description": "",
+      "reason": ""
+    },
+    "treasuredPossessions": {
+      "description": "",
+      "reason": ""
+    },
+    "injuriesScars": {
+      "physical": "",
+      "mental": ""
+    }
+  },
+  "possessionsEquipment": {
+    "gear": [
+      {
+        "item": "",
+        "quantity": 1,
+        "notes": ""
+      }
+    ],
+    "spendingLevel": "",
+    "cash": 0,
+    "assets": []
+  },
+  "fellowInvestigators": [
+    {
+      "name": "",
+      "relationship": "",
+      "notes": ""
+    }
+  ],
+  "encounters": [
+    {
+      "name": "",
+      "date": "",
+      "location": "",
+      "outcome": "",
+      "notes": ""
+    }
+  ],
+  "phobiasManias": [],
+  "tomes": [
+    {
+      "title": "",
+      "author": "",
+      "language": "",
+      "sanityLoss": "",
+      "mythos": 0,
+      "studyTime": "",
+      "spellsContained": [],
+      "notes": ""
+    }
+  ],
+  "spells": [
+    {
+      "name": "",
+      "cost": "",
+      "castingTime": "",
+      "description": ""
+    }
+  ],
+  "artifacts": [
+    {
+      "name": "",
+      "description": "",
+      "powers": "",
+      "sanityLoss": ""
+    }
+  ],
+  "notes": {
+    "investigatorNotes": "",
+    "keeperNotes": ""
+  },
+  "experience": {
+    "totalExperience": 0,
+    "improvements": []
+  }
+}
