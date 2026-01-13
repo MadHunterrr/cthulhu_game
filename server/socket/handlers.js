@@ -281,6 +281,31 @@ export const handleBackgroundUpdate = async (socket, io, data) => {
   }
 };
 
+export const handlePlayerPositionUpdate = async (socket, io, data) => {
+  try {
+    const { roomId, sceneId, subsceneId, username, x, y } = data;
+
+    if (!roomId || !sceneId || !subsceneId || !username || x === undefined || y === undefined) {
+      socket.emit(SOCKET_EVENTS.ERROR, { message: 'Invalid position data' });
+      return;
+    }
+
+    // Broadcast to all other users in room (except sender)
+    socket.to(`room:${roomId}`).emit('player:positionUpdate', {
+      sceneId,
+      subsceneId,
+      username,
+      x,
+      y
+    });
+
+    logger.info('Player position updated:', { roomId, username, x, y });
+  } catch (error) {
+    logger.error('Player position update error:', error);
+    socket.emit(SOCKET_EVENTS.ERROR, { message: 'Failed to update player position' });
+  }
+};
+
 export const handleDisconnect = async (socket, io) => {
   logger.info('Client disconnected:', { socketId: socket.id, userId: socket.userId });
 

@@ -51,6 +51,12 @@ class CharacterSheet {
         this.characters.set(char.id, char);
       });
       this.renderCharacterList();
+      
+      // Update roomEditor with characters (use global reference to avoid circular import)
+      const roomEditorInstance = window.__roomEditor || this.__roomEditor;
+      if (roomEditorInstance && roomEditorInstance.currentRoom) {
+        roomEditorInstance.setCharacters(this.characters);
+      }
     } catch (error) {
       console.error('Failed to load characters:', error);
     }

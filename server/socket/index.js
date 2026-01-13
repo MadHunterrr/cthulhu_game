@@ -86,6 +86,9 @@ export const initializeSocket = (httpServer) => {
     // Room background
     socket.on('room:backgroundUpdate', (data) => socketHandlers.handleBackgroundUpdate(socket, io, data));
 
+    // Player position
+    socket.on('player:positionUpdate', (data) => socketHandlers.handlePlayerPositionUpdate(socket, io, data));
+
     // Disconnect
     socket.on(SOCKET_EVENTS.DISCONNECT, () => socketHandlers.handleDisconnect(socket, io));
 

@@ -1026,6 +1026,59 @@ header h1 {
   transition: transform 0.05s ease-out;
 }
 
+/* Transform container for resource and player icons */
+.resource-transform-container {
+  position: relative;
+  display: inline-block;
+  transition: transform 0.05s ease-out;
+}
+
+/* Player icons on maps */
+.player-icon {
+  position: absolute;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 3px solid #fff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: bold;
+  font-size: 18px;
+  color: #fff;
+  user-select: none;
+  transition: transform 0.1s ease;
+  z-index: 10;
+  pointer-events: auto;
+}
+
+.player-icon.dragging {
+  transform: scale(1.2);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.7);
+  z-index: 20;
+}
+
+.player-icon:hover {
+  transform: scale(1.1);
+  z-index: 15;
+}
+
+.player-icon-label {
+  position: absolute;
+  bottom: -20px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(0, 0, 0, 0.8);
+  color: #fff;
+  padding: 2px 8px;
+  border-radius: 3px;
+  font-size: 11px;
+  white-space: nowrap;
+  pointer-events: none;
+  font-weight: normal;
+}
+
 .resource-toolbar {
   position: absolute;
   bottom: 20px;
@@ -1102,6 +1155,12 @@ header h1 {
   cursor: pointer;
   width: 16px;
   height: 16px;
+}
+
+.map-label {
+  margin-left: 4px;
+  font-size: 11px;
+  color: #aaa;
 }
 
 .select-btn {

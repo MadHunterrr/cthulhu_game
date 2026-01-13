@@ -395,18 +395,24 @@ function setupSocketListeners() {
     if (isAnonymous) {
       console.log('Initializing for anonymous user with display name:', displayName);
       roomEditor.init(data.room, false, data.config);
+      roomEditor.setParticipants(data.participants);
+      roomEditor.setCurrentUsername(displayName);
       characterSheet.init(data.room, false, null, displayName);
       if (charactersTab) charactersTab.style.display = 'block';
     } else if (currentUser && data.room.host_id === currentUser.id) {
       // Authenticated host
       console.log('Initializing roomEditor for authenticated host');
       roomEditor.init(data.room, true, data.config);
+      roomEditor.setParticipants(data.participants);
+      roomEditor.setCurrentUsername(currentUser.username);
       characterSheet.init(data.room, true, currentUser, null);
       if (charactersTab) charactersTab.style.display = 'block';
     } else {
       // Authenticated non-host
       console.log('Initializing roomEditor for authenticated non-host');
       roomEditor.init(data.room, false, data.config);
+      roomEditor.setParticipants(data.participants);
+      roomEditor.setCurrentUsername(currentUser.username);
       characterSheet.init(data.room, false, currentUser, null);
       if (charactersTab) charactersTab.style.display = 'block';
     }
@@ -426,6 +432,9 @@ function setupSocketListeners() {
 
   socket.onParticipantsUpdate((data) => {
     updateParticipants(data.participants);
+    if (roomEditor && roomEditor.currentRoom) {
+      roomEditor.setParticipants(data.participants);
+    }
   });
 
   socket.onNameChanged((data) => {
@@ -437,6 +446,14 @@ function setupSocketListeners() {
     if (characterSheet && characterSheet.currentRoom) {
       characterSheet.loadCharacters();
     }
+    if (roomEditor && roomEditor.currentRoom) {
+      // Add player to current map if it's a map
+      setTimeout(() => {
+        if (characterSheet.characters) {
+          roomEditor.setCharacters(characterSheet.characters);
+        }
+      }, 100);
+    }
   });
 
   socket.onCharacterUpdated((data) => {
@@ -444,6 +461,7 @@ function setupSocketListeners() {
     if (characterSheet && characterSheet.currentRoom) {
       if (data.character) {
         characterSheet.characters.set(data.character.id, data.character);
+        roomEditor.setCharacters(characterSheet.characters);
         characterSheet.renderCharacterList();
         // If the updated character is currently selected, refresh the view
         if (characterSheet.selectedCharacterId === data.character.id) {

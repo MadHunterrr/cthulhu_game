@@ -146,6 +146,23 @@ class SocketClient {
     });
   }
 
+  // Player position management
+  broadcastPlayerPosition(roomId, sceneId, subsceneId, username, x, y) {
+    if (!this.socket) {
+      console.error('Cannot broadcast player position: socket not initialized');
+      return;
+    }
+    console.log('Emitting player:positionUpdate:', { roomId, sceneId, subsceneId, username, x, y });
+    this.socket.emit('player:positionUpdate', {
+      roomId,
+      sceneId,
+      subsceneId,
+      username,
+      x,
+      y
+    });
+  }
+
   // Event listeners
   onRoomState(callback) {
     if (!this.socket) {
@@ -247,6 +264,11 @@ class SocketClient {
   onBackgroundUpdate(callback) {
     if (!this.socket) return;
     this.socket.on('room:backgroundUpdate', callback);
+  }
+
+  onPlayerPositionUpdate(callback) {
+    if (!this.socket) return;
+    this.socket.on('player:positionUpdate', callback);
   }
 
   onError(callback) {
