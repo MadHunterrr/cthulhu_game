@@ -554,7 +554,7 @@ class RoomEditor {
       
       // Show available scenes (excluding scene with selected subscene to avoid duplication)
       scenesToRender = this.roomConfig.scenes.filter(s => 
-       ( s.isAvailable || s.subScenes.some(ss => ss.isSelected))
+       ( s.isAvailable )
       );
     }
     
@@ -639,10 +639,11 @@ class RoomEditor {
     let subscenesToRender = currentScene.subScenes;
     if (!this.isHost) {
         if(currentScene.isCurrent){
-            subscenesToRender = currentScene.subScenes.filter(ss => ss.isSelected);
+            // subscenesToRender = currentScene.subScenes.filter(ss => ss.isSelected);
+            subscenesToRender = currentScene.subScenes.filter(ss => false);
         }
         else {
-            subscenesToRender = currentScene.subScenes.filter(ss => ss.isAvailable && !ss.isSelected);
+            subscenesToRender = currentScene.subScenes.filter(ss => ss.isAvailable);
         }
     }
     
