@@ -10,6 +10,7 @@ class CharacterSheet {
     this.currentUser = null;
     this.characters = new Map(); // roomId + userId -> character data
     this.selectedCharacterId = null;
+    this.collapsedSections = {}; // Track collapsed state per character: {characterId: {sectionName: true/false}}
   }
 
   init(room, isHost, currentUser, displayName) {
@@ -371,6 +372,16 @@ class CharacterSheet {
               ${this.renderCombat(data.combat, canEdit)}
             </div>
           </div>
+
+          <div class="backstory-section collapseable-section">
+            <h3 class="collapseable-header">
+              <span class="collapse-icon">▼</span>
+              ${i18n.t('room.backstory')}
+            </h3>
+            <div class="backstory-content collapseable-content">
+              ${this.renderBackstory(data.backstory, canEdit)}
+            </div>
+          </div>
         </div>
       </div>
     `;
@@ -474,16 +485,26 @@ class CharacterSheet {
       if (Array.isArray(skillData)) {
         const skillsHtml = skillData.map((skill, index) => {
           const specialty = skill.specialty || skill.language || '';
+          const half = skill.half || Math.floor(skill.value / 2);
+          const fifth = skill.fifth || Math.floor(skill.value / 5);
           return `
             <div class="skill-item skill-array-item" data-skill-array="${skillName}" data-index="${index}">
-              <input type="checkbox" data-skill="${skillName}" data-index="${index}" data-field="checked" 
-                ${skill.checked ? 'checked' : ''} ${canEdit ? '' : 'disabled'} />
+              <div class="skill-checkbox-group">
+                <input type="checkbox" data-skill="${skillName}" data-index="${index}" data-field="checked" 
+                  ${skill.checked ? 'checked' : ''} ${canEdit ? '' : 'disabled'} />
+                ${canEdit ? `<button class="remove-skill-btn" data-skill="${skillName}" data-index="${index}">−</button>` : ''}
+              </div>
+              <label>${skillName}:</label>
               <input type="text" class="skill-specialty" data-skill="${skillName}" data-index="${index}" data-field="specialty" 
                 value="${specialty}" placeholder="Specialty name" ${canEdit ? '' : 'readonly'} />
-              <label>(${skill.base || 0})</label>
-              <input type="number" data-skill="${skillName}" data-index="${index}" data-field="value" 
-                value="${skill.value || skill.base}" ${canEdit ? '' : 'readonly'} />
-              ${canEdit ? `<button class="remove-skill-btn" data-skill="${skillName}" data-index="${index}">−</button>` : ''}
+              <div class="skill-values">
+                <input type="number" data-skill="${skillName}" data-index="${index}" data-field="value" 
+                  value="${skill.value || 0}" ${canEdit ? '' : 'readonly'} />
+                <input type="number" data-skill="${skillName}" data-index="${index}" data-field="half" 
+                  value="${half}" readonly />
+                <input type="number" data-skill="${skillName}" data-index="${index}" data-field="fifth" 
+                  value="${fifth}" readonly />
+              </div>
             </div>
           `;
         }).join('');
@@ -497,13 +518,21 @@ class CharacterSheet {
       }
       
       // Handle simple skills
+      const half = skillData.half || Math.floor(skillData.value / 2);
+      const fifth = skillData.fifth || Math.floor(skillData.value / 5);
       return `
         <div class="skill-item">
           <input type="checkbox" data-skill="${skillName}" data-field="checked" 
             ${skillData.checked ? 'checked' : ''} ${canEdit ? '' : 'disabled'} />
-          <label>${skillName} (${skillData.base || 0})</label>
-          <input type="number" data-skill="${skillName}" data-field="value" 
-            value="${skillData.value || skillData.base}" ${canEdit ? '' : 'readonly'} />
+          <label>${skillName}</label>
+          <div class="skill-values">
+            <input type="number" data-skill="${skillName}" data-field="value" 
+              value="${skillData.value || 0}" ${canEdit ? '' : 'readonly'} />
+            <input type="number" data-skill="${skillName}" data-field="half" 
+              value="${half}" readonly />
+            <input type="number" data-skill="${skillName}" data-field="fifth" 
+              value="${fifth}" readonly />
+          </div>
         </div>
       `;
     }).join('');
@@ -522,6 +551,7 @@ class CharacterSheet {
           <span>${i18n.t('room.weaponAttacks')}</span>
           <span>${i18n.t('room.weaponAmmo')}</span>
           <span>${i18n.t('room.weaponMalfunction')}</span>
+          ${canEdit ? '<span></span>' : ''}
         </div>
         ${weapons.map((weapon, index) => `
           <div class="weapon-item">
@@ -532,8 +562,10 @@ class CharacterSheet {
             <input type="number" data-combat="weapon-attacks" data-index="${index}" value="${weapon.attacks || 1}" placeholder="Attacks" ${canEdit ? '' : 'readonly'} />
             <input type="text" data-combat="weapon-ammo" data-index="${index}" value="${weapon.ammo || ''}" placeholder="Ammo" ${canEdit ? '' : 'readonly'} />
             <input type="text" data-combat="weapon-malfunction" data-index="${index}" value="${weapon.malfunction || ''}" placeholder="Malfunction" ${canEdit ? '' : 'readonly'} />
+            ${canEdit ? `<button class="remove-weapon-btn" data-index="${index}">−</button>` : ''}
           </div>
         `).join('')}
+        ${canEdit ? '<button class="add-weapon-btn primary-btn">+ Add Weapon</button>' : ''}
       </div>
       <div class="combat-armor">
         <label>${i18n.t('room.armorRating')}:</label>
@@ -546,40 +578,31 @@ class CharacterSheet {
 
   renderBackstory(backstory = {}, canEdit) {
     const personal = backstory.personalDescription || {};
-    const people = backstory.significantPeople || {};
-    const locations = backstory.meaningfulLocations || {};
-    const possessions = backstory.treasuredPossessions || {};
     const injuries = backstory.injuriesScars || {};
     
     return `
       <div class="backstory-field">
-        <label>Personal Description:</label>
+        <label>${i18n.t('room.personalDescription')}:</label>
         <textarea data-backstory="personal-desc" ${canEdit ? '' : 'readonly'}>${personal.description || ''}</textarea>
-        <label>Traits & Ideology:</label>
+        <label>${i18n.t('room.traitsIdeology')}:</label>
         <textarea data-backstory="personal-traits" ${canEdit ? '' : 'readonly'}>${personal.traitsIdeology || ''}</textarea>
       </div>
       <div class="backstory-field">
-        <label>Significant People:</label>
-        <textarea data-backstory="people-desc" ${canEdit ? '' : 'readonly'}>${people.description || ''}</textarea>
-        <label>Reason:</label>
-        <textarea data-backstory="people-reason" ${canEdit ? '' : 'readonly'}>${people.reason || ''}</textarea>
+        <label>${i18n.t('room.significantPeople')}:</label>
+        <textarea data-backstory="significant-people" ${canEdit ? '' : 'readonly'}>${backstory.significantPeople || ''}</textarea>
       </div>
       <div class="backstory-field">
-        <label>Meaningful Locations:</label>
-        <textarea data-backstory="locations-desc" ${canEdit ? '' : 'readonly'}>${locations.description || ''}</textarea>
-        <label>Reason:</label>
-        <textarea data-backstory="locations-reason" ${canEdit ? '' : 'readonly'}>${locations.reason || ''}</textarea>
+        <label>${i18n.t('room.meaningfulLocations')}:</label>
+        <textarea data-backstory="meaningful-locations" ${canEdit ? '' : 'readonly'}>${backstory.meaningfulLocations || ''}</textarea>
       </div>
       <div class="backstory-field">
-        <label>Treasured Possessions:</label>
-        <textarea data-backstory="possessions-desc" ${canEdit ? '' : 'readonly'}>${possessions.description || ''}</textarea>
-        <label>Reason:</label>
-        <textarea data-backstory="possessions-reason" ${canEdit ? '' : 'readonly'}>${possessions.reason || ''}</textarea>
+        <label>${i18n.t('room.treasuredPossessions')}:</label>
+        <textarea data-backstory="treasured-possessions" ${canEdit ? '' : 'readonly'}>${backstory.treasuredPossessions || ''}</textarea>
       </div>
       <div class="backstory-field">
-        <label>Physical Injuries/Scars:</label>
+        <label>${i18n.t('room.physicalInjuries')}:</label>
         <textarea data-backstory="injuries-physical" ${canEdit ? '' : 'readonly'}>${injuries.physical || ''}</textarea>
-        <label>Mental Scars:</label>
+        <label>${i18n.t('room.mentalScars')}:</label>
         <textarea data-backstory="injuries-mental" ${canEdit ? '' : 'readonly'}>${injuries.mental || ''}</textarea>
       </div>
     `;
@@ -715,14 +738,60 @@ class CharacterSheet {
         const content = section.querySelector('.collapseable-content');
         const icon = header.querySelector('.collapse-icon');
         
+        // Get section name from class
+        const sectionName = section.className.split(' ').find(cls => cls.endsWith('-section'));
+        
         if (content.style.display === 'none') {
           content.style.display = '';
           icon.textContent = '▼';
+          // Save state: section is expanded
+          if (this.selectedCharacterId && sectionName) {
+            if (!this.collapsedSections[this.selectedCharacterId]) {
+              this.collapsedSections[this.selectedCharacterId] = {};
+            }
+            this.collapsedSections[this.selectedCharacterId][sectionName] = false;
+          }
         } else {
           content.style.display = 'none';
           icon.textContent = '▶';
+          // Save state: section is collapsed
+          if (this.selectedCharacterId && sectionName) {
+            if (!this.collapsedSections[this.selectedCharacterId]) {
+              this.collapsedSections[this.selectedCharacterId] = {};
+            }
+            this.collapsedSections[this.selectedCharacterId][sectionName] = true;
+          }
         }
       });
+    });
+    
+    // Restore collapsed state after listeners are set up
+    this.restoreCollapsedState();
+  }
+
+  restoreCollapsedState() {
+    if (!this.selectedCharacterId) return;
+    
+    const savedState = this.collapsedSections[this.selectedCharacterId];
+    if (!savedState) return;
+    
+    // Apply saved collapsed state to each section
+    Object.entries(savedState).forEach(([sectionName, isCollapsed]) => {
+      const section = document.querySelector(`.${sectionName}`);
+      if (!section) return;
+      
+      const content = section.querySelector('.collapseable-content');
+      const icon = section.querySelector('.collapse-icon');
+      
+      if (content && icon) {
+        if (isCollapsed) {
+          content.style.display = 'none';
+          icon.textContent = '▶';
+        } else {
+          content.style.display = '';
+          icon.textContent = '▼';
+        }
+      }
     });
   }
 
@@ -764,6 +833,25 @@ class CharacterSheet {
       });
     });
 
+    // Auto-update half and fifth values when skill value changes
+    const skillInputs = document.querySelectorAll('input[data-skill][data-field="value"]');
+    skillInputs.forEach(input => {
+      input.addEventListener('input', (e) => {
+        const value = parseInt(e.target.value) || 0;
+        const half = Math.floor(value / 2);
+        const fifth = Math.floor(value / 5);
+        
+        // Find the parent skill-item and update the readonly half and fifth inputs
+        const skillItem = e.target.closest('.skill-item');
+        if (skillItem) {
+          const halfInput = skillItem.querySelector('input[data-field="half"]');
+          const fifthInput = skillItem.querySelector('input[data-field="fifth"]');
+          if (halfInput) halfInput.value = half;
+          if (fifthInput) fifthInput.value = fifth;
+        }
+      });
+    });
+
     // Add skill buttons
     const addSkillBtns = document.querySelectorAll('.add-skill-btn');
     addSkillBtns.forEach(btn => {
@@ -780,6 +868,21 @@ class CharacterSheet {
         const skillName = e.target.dataset.skill;
         const index = parseInt(e.target.dataset.index);
         this.removeSkillFromArray(characterId, skillName, index);
+      };
+    });
+
+    // Add weapon button
+    const addWeaponBtn = document.querySelector('.add-weapon-btn');
+    if (addWeaponBtn) {
+      addWeaponBtn.onclick = () => this.addWeapon(characterId);
+    }
+
+    // Remove weapon buttons
+    const removeWeaponBtns = document.querySelectorAll('.remove-weapon-btn');
+    removeWeaponBtns.forEach(btn => {
+      btn.onclick = (e) => {
+        const index = parseInt(e.target.dataset.index);
+        this.removeWeapon(characterId, index);
       };
     });
   }
@@ -815,6 +918,42 @@ class CharacterSheet {
     }
 
     skills[skillName].splice(index, 1);
+    this.renderCharacterSheet(characterId);
+  }
+
+  addWeapon(characterId) {
+    const character = Array.from(this.characters.values()).find(c => c.id === characterId);
+    if (!character || !character.character_data) return;
+
+    if (!character.character_data.combat) character.character_data.combat = { weapons: [] };
+    if (!character.character_data.combat.weapons) character.character_data.combat.weapons = [];
+
+    // Add new empty weapon
+    const newWeapon = {
+      name: '',
+      skill: '',
+      damage: '',
+      range: '',
+      attacks: 1,
+      ammo: '',
+      malfunction: ''
+    };
+
+    character.character_data.combat.weapons.push(newWeapon);
+    this.renderCharacterSheet(characterId);
+  }
+
+  removeWeapon(characterId, index) {
+    const character = Array.from(this.characters.values()).find(c => c.id === characterId);
+    if (!character || !character.character_data || !character.character_data.combat) return;
+
+    const weapons = character.character_data.combat.weapons;
+    if (!Array.isArray(weapons) || weapons.length <= 1) {
+      alert('Cannot remove the last weapon');
+      return;
+    }
+
+    weapons.splice(index, 1);
     this.renderCharacterSheet(characterId);
   }
 
@@ -988,8 +1127,11 @@ class CharacterSheet {
         if (!character.character_data.skills[skillName]) {
           character.character_data.skills[skillName] = { base: 0, value: 0, checked: false };
         }
+        const value = parseInt(valueInput.value) || 0;
         character.character_data.skills[skillName].checked = checkbox.checked;
-        character.character_data.skills[skillName].value = parseInt(valueInput.value) || 0;
+        character.character_data.skills[skillName].value = value;
+        character.character_data.skills[skillName].half = Math.floor(value / 2);
+        character.character_data.skills[skillName].fifth = Math.floor(value / 5);
       }
     });
 
@@ -1006,11 +1148,14 @@ class CharacterSheet {
         
         if (!arraySkillGroups[skillName]) arraySkillGroups[skillName] = [];
         
+        const value = parseInt(valueInput.value) || 0;
         arraySkillGroups[skillName][index] = {
           specialty: specialtyInput.value || '',
           language: specialtyInput.value || '', // For language skills
           base: parseInt(item.querySelector('[data-field="base"]')?.value) || 1,
-          value: parseInt(valueInput.value) || 0,
+          value: value,
+          half: Math.floor(value / 2),
+          fifth: Math.floor(value / 5),
           checked: checkbox.checked
         };
       }
@@ -1048,6 +1193,35 @@ class CharacterSheet {
     const armorDesc = container.querySelector('[data-combat="armor-desc"]')?.value;
     if (armorRating !== undefined) character.character_data.combat.armorRating = parseInt(armorRating) || 0;
     if (armorDesc !== undefined) character.character_data.combat.armorDescription = armorDesc || 'None';
+
+    // Update backstory
+    if (!character.character_data.backstory) character.character_data.backstory = {};
+    
+    // Personal description
+    if (!character.character_data.backstory.personalDescription) character.character_data.backstory.personalDescription = {};
+    const personalDesc = container.querySelector('[data-backstory="personal-desc"]')?.value;
+    const personalTraits = container.querySelector('[data-backstory="personal-traits"]')?.value;
+    if (personalDesc !== undefined) character.character_data.backstory.personalDescription.description = personalDesc || '';
+    if (personalTraits !== undefined) character.character_data.backstory.personalDescription.traitsIdeology = personalTraits || '';
+    
+    // Significant people (now just a string)
+    const significantPeople = container.querySelector('[data-backstory="significant-people"]')?.value;
+    if (significantPeople !== undefined) character.character_data.backstory.significantPeople = significantPeople || '';
+    
+    // Meaningful locations (now just a string)
+    const meaningfulLocations = container.querySelector('[data-backstory="meaningful-locations"]')?.value;
+    if (meaningfulLocations !== undefined) character.character_data.backstory.meaningfulLocations = meaningfulLocations || '';
+    
+    // Treasured possessions (now just a string)
+    const treasuredPossessions = container.querySelector('[data-backstory="treasured-possessions"]')?.value;
+    if (treasuredPossessions !== undefined) character.character_data.backstory.treasuredPossessions = treasuredPossessions || '';
+    
+    // Injuries and scars
+    if (!character.character_data.backstory.injuriesScars) character.character_data.backstory.injuriesScars = {};
+    const injuriesPhysical = container.querySelector('[data-backstory="injuries-physical"]')?.value;
+    const injuriesMental = container.querySelector('[data-backstory="injuries-mental"]')?.value;
+    if (injuriesPhysical !== undefined) character.character_data.backstory.injuriesScars.physical = injuriesPhysical || '';
+    if (injuriesMental !== undefined) character.character_data.backstory.injuriesScars.mental = injuriesMental || '';
 
     try {
       let updatedCharacter;

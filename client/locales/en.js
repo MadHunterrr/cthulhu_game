@@ -116,6 +116,9 @@ export const en = {
     characteristics: "Characteristics",
     derivedAttributes: "Derived Attributes",
     skills: "Skills",
+    skillValue: "Value",
+    skillHalf: "Half",
+    skillFifth: "Fifth",
     saveCharacter: "Save Character",
     characterSaved: "Character saved successfully",
     char_strength: "STR",
@@ -143,7 +146,17 @@ export const en = {
     weaponAmmo: "Ammo",
     weaponMalfunction: "Malfunction",
     armorRating: "Armor Rating",
-    armorDescription: "Armor Description"
+    armorDescription: "Armor Description",
+    backstory: "Backstory",
+    personalDescription: "Personal Description",
+    traitsIdeology: "Traits & Ideology",
+    significantPeople: "Significant People",
+    reason: "Reason",
+    meaningfulLocations: "Meaningful Locations",
+    treasuredPossessions: "Treasured Possessions",
+    injuriesScars: "Injuries & Scars",
+    physicalInjuries: "Physical Injuries/Scars",
+    mentalScars: "Mental Scars"
   },
   
   // Messages

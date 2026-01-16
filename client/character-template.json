@@ -74,66 +74,66 @@
     "damageBonus": "0"
   },
   "skills": {
-    "accounting": { "base": 5, "value": 5, "checked": false },
-    "anthropology": { "base": 1, "value": 1, "checked": false },
-    "appraise": { "base": 5, "value": 5, "checked": false },
-    "archaeology": { "base": 1, "value": 1, "checked": false },
+    "accounting": { "value": 5, "half": 2, "fifth": 1, "checked": false },
+    "anthropology": { "value": 1, "half": 0, "fifth": 0, "checked": false },
+    "appraise": { "value": 5, "half": 2, "fifth": 1, "checked": false },
+    "archaeology": { "value": 1, "half": 0, "fifth": 0, "checked": false },
     "artCraft": [
-      { "specialty": "", "base": 5, "value": 5, "checked": false }
+      { "specialty": "", "value": 5, "half": 2, "fifth": 1, "checked": false }
     ],
-    "charm": { "base": 15, "value": 15, "checked": false },
-    "climb": { "base": 20, "value": 20, "checked": false },
-    "creditRating": { "base": 0, "value": 0, "checked": false },
-    "cthulhuMythos": { "base": 0, "value": 0, "checked": false },
-    "disguise": { "base": 5, "value": 5, "checked": false },
-    "dodge": { "base": 0, "value": 0, "checked": false },
-    "driveAuto": { "base": 20, "value": 20, "checked": false },
-    "electricalRepair": { "base": 10, "value": 10, "checked": false },
-    "fastTalk": { "base": 5, "value": 5, "checked": false },
+    "charm": { "value": 15, "half": 7, "fifth": 3, "checked": false },
+    "climb": { "value": 20, "half": 10, "fifth": 4, "checked": false },
+    "creditRating": { "value": 0, "half": 0, "fifth": 0, "checked": false },
+    "cthulhuMythos": { "value": 0, "half": 0, "fifth": 0, "checked": false },
+    "disguise": { "value": 5, "half": 2, "fifth": 1, "checked": false },
+    "dodge": { "value": 0, "half": 0, "fifth": 0, "checked": false },
+    "driveAuto": { "value": 20, "half": 10, "fifth": 4, "checked": false },
+    "electricalRepair": { "value": 10, "half": 5, "fifth": 2, "checked": false },
+    "fastTalk": { "value": 5, "half": 2, "fifth": 1, "checked": false },
     "fighting": [
-      { "specialty": "Brawl", "base": 25, "value": 25, "checked": false }
+      { "specialty": "Brawl", "value": 25, "half": 12, "fifth": 5, "checked": false }
     ],
     "firearms": [
-      { "specialty": "Handgun", "base": 20, "value": 20, "checked": false },
-      { "specialty": "Rifle/Shotgun", "base": 25, "value": 25, "checked": false }
+      { "specialty": "Handgun", "value": 20, "half": 10, "fifth": 4, "checked": false },
+      { "specialty": "Rifle/Shotgun", "value": 25, "half": 12, "fifth": 5, "checked": false }
     ],
-    "firstAid": { "base": 30, "value": 30, "checked": false },
-    "history": { "base": 5, "value": 5, "checked": false },
-    "intimidate": { "base": 15, "value": 15, "checked": false },
-    "jump": { "base": 20, "value": 20, "checked": false },
-    "languageOwn": { "base": 0, "value": 0, "checked": false },
+    "firstAid": { "value": 30, "half": 15, "fifth": 6, "checked": false },
+    "history": { "value": 5, "half": 2, "fifth": 1, "checked": false },
+    "intimidate": { "value": 15, "half": 7, "fifth": 3, "checked": false },
+    "jump": { "value": 20, "half": 10, "fifth": 4, "checked": false },
+    "languageOwn": { "value": 0, "half": 0, "fifth": 0, "checked": false },
     "languageOther": [
-      { "language": "", "base": 1, "value": 1, "checked": false }
+      { "language": "", "value": 1, "half": 0, "fifth": 0, "checked": false }
     ],
-    "law": { "base": 5, "value": 5, "checked": false },
-    "libraryUse": { "base": 20, "value": 20, "checked": false },
-    "listen": { "base": 20, "value": 20, "checked": false },
-    "locksmith": { "base": 1, "value": 1, "checked": false },
-    "mechanicalRepair": { "base": 10, "value": 10, "checked": false },
-    "medicine": { "base": 1, "value": 1, "checked": false },
-    "naturalWorld": { "base": 10, "value": 10, "checked": false },
-    "navigate": { "base": 10, "value": 10, "checked": false },
-    "occult": { "base": 5, "value": 5, "checked": false },
-    "operateHeavyMachinery": { "base": 1, "value": 1, "checked": false },
-    "persuade": { "base": 10, "value": 10, "checked": false },
+    "law": { "value": 5, "half": 2, "fifth": 1, "checked": false },
+    "libraryUse": { "value": 20, "half": 10, "fifth": 4, "checked": false },
+    "listen": { "value": 20, "half": 10, "fifth": 4, "checked": false },
+    "locksmith": { "value": 1, "half": 0, "fifth": 0, "checked": false },
+    "mechanicalRepair": { "value": 10, "half": 5, "fifth": 2, "checked": false },
+    "medicine": { "value": 1, "half": 0, "fifth": 0, "checked": false },
+    "naturalWorld": { "value": 10, "half": 5, "fifth": 2, "checked": false },
+    "navigate": { "value": 10, "half": 5, "fifth": 2, "checked": false },
+    "occult": { "value": 5, "half": 2, "fifth": 1, "checked": false },
+    "operateHeavyMachinery": { "value": 1, "half": 0, "fifth": 0, "checked": false },
+    "persuade": { "value": 10, "half": 5, "fifth": 2, "checked": false },
     "pilot": [
-      { "specialty": "", "base": 1, "value": 1, "checked": false }
+      { "specialty": "", "value": 1, "half": 0, "fifth": 0, "checked": false }
     ],
-    "psychology": { "base": 10, "value": 10, "checked": false },
-    "psychoanalysis": { "base": 1, "value": 1, "checked": false },
-    "ride": { "base": 5, "value": 5, "checked": false },
+    "psychology": { "value": 10, "half": 5, "fifth": 2, "checked": false },
+    "psychoanalysis": { "value": 1, "half": 0, "fifth": 0, "checked": false },
+    "ride": { "value": 5, "half": 2, "fifth": 1, "checked": false },
     "science": [
-      { "specialty": "", "base": 1, "value": 1, "checked": false }
+      { "specialty": "", "value": 1, "half": 0, "fifth": 0, "checked": false }
     ],
-    "sleightOfHand": { "base": 10, "value": 10, "checked": false },
-    "spotHidden": { "base": 25, "value": 25, "checked": false },
-    "stealth": { "base": 20, "value": 20, "checked": false },
+    "sleightOfHand": { "value": 10, "half": 5, "fifth": 2, "checked": false },
+    "spotHidden": { "value": 25, "half": 12, "fifth": 5, "checked": false },
+    "stealth": { "value": 20, "half": 10, "fifth": 4, "checked": false },
     "survival": [
-      { "specialty": "", "base": 10, "value": 10, "checked": false }
+      { "specialty": "", "value": 10, "half": 5, "fifth": 2, "checked": false }
     ],
-    "swim": { "base": 20, "value": 20, "checked": false },
-    "throw": { "base": 20, "value": 20, "checked": false },
-    "track": { "base": 10, "value": 10, "checked": false }
+    "swim": { "value": 20, "half": 10, "fifth": 4, "checked": false },
+    "throw": { "value": 20, "half": 10, "fifth": 4, "checked": false },
+    "track": { "value": 10, "half": 5, "fifth": 2, "checked": false }
   },
   "combat": {
     "weapons": [
@@ -155,18 +155,9 @@
       "description": "",
       "traitsIdeology": ""
     },
-    "significantPeople": {
-      "description": "",
-      "reason": ""
-    },
-    "meaningfulLocations": {
-      "description": "",
-      "reason": ""
-    },
-    "treasuredPossessions": {
-      "description": "",
-      "reason": ""
-    },
+    "significantPeople": "",
+    "meaningfulLocations": "",
+    "treasuredPossessions": "",
     "injuriesScars": {
       "physical": "",
       "mental": ""
