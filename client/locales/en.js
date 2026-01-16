@@ -129,7 +129,21 @@ export const en = {
     hitPoints: "HP",
     sanity: "SAN",
     magic: "MP",
-    luck: "LUCK"
+    luck: "LUCK",
+    movementRate: "Movement Rate",
+    build: "Build",
+    damageBonus: "Damage Bonus",
+    combat: "Combat",
+    weapons: "Weapons",
+    weaponName: "Name",
+    weaponSkill: "Skill",
+    weaponDamage: "Damage",
+    weaponRange: "Range",
+    weaponAttacks: "Attacks",
+    weaponAmmo: "Ammo",
+    weaponMalfunction: "Malfunction",
+    armorRating: "Armor Rating",
+    armorDescription: "Armor Description"
   },
   
   // Messages

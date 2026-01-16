@@ -191,11 +191,17 @@ router.put('/:roomId/characters/:characterId', async (req, res) => {
     const { roomId, characterId } = req.params;
     const { characterData } = req.body;
 
+    // Get room to check if user is host
+    const room = await roomService.getRoomById(roomId);
+    
     // Get character to verify ownership
     const character = await roomService.getCharacterById(characterId);
     
-    // User can only edit their own character
-    if (character.user_id !== req.user.id) {
+    // User can edit their own character OR if they are the host of the room
+    const isHost = room.host_id === req.user.id;
+    const isOwner = character.user_id === req.user.id;
+    
+    if (!isHost && !isOwner) {
       return res.status(HTTP_STATUS.FORBIDDEN).json({
         error: 'Access denied'
       });
@@ -221,6 +227,44 @@ router.put('/:roomId/characters/:characterId', async (req, res) => {
     logger.error('Update character error:', error);
     res.status(HTTP_STATUS.INTERNAL_SERVER_ERROR).json({
       error: 'Failed to update character'
+    });
+  }
+});
+
+// Delete character (host only)
+router.delete('/:roomId/characters/:characterId', async (req, res) => {
+  try {
+    const { roomId, characterId } = req.params;
+
+    // Get room to check if user is host
+    const room = await roomService.getRoomById(roomId);
+    
+    // Only host can delete characters
+    if (room.host_id !== req.user.id) {
+      return res.status(HTTP_STATUS.FORBIDDEN).json({
+        error: 'Only the host can delete characters'
+      });
+    }
+
+    await roomService.deleteCharacter(characterId);
+
+    // Broadcast character deletion to room
+    try {
+      const io = getIO();
+      io.to(`room:${roomId}`).emit('character:deleted', {
+        characterId
+      });
+    } catch (error) {
+      logger.error('Failed to broadcast character deletion:', error);
+    }
+
+    res.json({
+      message: 'Character deleted successfully'
+    });
+  } catch (error) {
+    logger.error('Delete character error:', error);
+    res.status(HTTP_STATUS.INTERNAL_SERVER_ERROR).json({
+      error: 'Failed to delete character'
     });
   }
 });

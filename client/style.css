@@ -1430,6 +1430,27 @@ header h1 {
   gap: 30px;
 }
 
+.collapseable-header {
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 0.2s;
+}
+
+.collapseable-header:hover {
+  background-color: #0a0a0a;
+}
+
+.collapse-icon {
+  display: inline-block;
+  margin-right: 8px;
+  font-size: 14px;
+  transition: transform 0.2s;
+}
+
+.collapseable-content {
+  transition: opacity 0.2s;
+}
+
 .characteristics-section h3,
 .derived-section h3,
 .skills-section h3 {
@@ -1495,6 +1516,35 @@ header h1 {
   font-weight: 600;
 }
 
+.derived-values {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.derived-values input {
+  width: 60px;
+  padding: 8px;
+  font-size: 18px;
+  font-weight: bold;
+  text-align: center;
+  background: #1a1a1a;
+  color: #fff;
+  border: 2px solid #444;
+  border-radius: 4px;
+}
+
+.derived-values span {
+  color: #888;
+  font-size: 14px;
+}
+
+.derived-note {
+  font-size: 11px;
+  color: #666;
+  margin-left: 5px;
+}
+
 .derived-item input {
   width: 60px;
   padding: 8px;
@@ -1528,6 +1578,90 @@ header h1 {
   border: 1px solid #333;
 }
 
+.combat-section h3 {
+  margin: 0 0 15px 0;
+  font-size: 18px;
+  color: #8b0000;
+  border-bottom: 1px solid #333;
+  padding-bottom: 10px;
+}
+
+.combat-content {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.combat-weapons h4 {
+  margin: 0 0 10px 0;
+  font-size: 14px;
+  color: #888;
+  font-weight: 600;
+}
+
+.weapon-header {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr 0.8fr 0.7fr 0.5fr 0.6fr 0.7fr;
+  gap: 8px;
+  padding: 8px 10px;
+  margin-bottom: 5px;
+}
+
+.weapon-header span {
+  font-size: 11px;
+  color: #888;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.weapon-item {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr 0.8fr 0.7fr 0.5fr 0.6fr 0.7fr;
+  gap: 8px;
+  padding: 10px;
+  background: #0a0a0a;
+  border-radius: 4px;
+  border: 1px solid #333;
+  margin-bottom: 10px;
+}
+
+.weapon-item input {
+  padding: 6px;
+  background: #1a1a1a;
+  color: #fff;
+  border: 1px solid #444;
+  border-radius: 4px;
+  font-size: 12px;
+  min-width: 0;
+}
+
+.combat-armor {
+  display: grid;
+  grid-template-columns: auto 100px auto 1fr;
+  gap: 10px;
+  align-items: center;
+  padding: 10px;
+  background: #0a0a0a;
+  border-radius: 4px;
+  border: 1px solid #333;
+}
+
+.combat-armor label {
+  font-size: 13px;
+  color: #888;
+  font-weight: 600;
+}
+
+.combat-armor input {
+  padding: 8px;
+  background: #1a1a1a;
+  color: #fff;
+  border: 1px solid #444;
+  border-radius: 4px;
+  font-size: 13px;
+}
+
 .skill-item label {
   font-size: 13px;
   color: #ccc;
@@ -1548,10 +1682,21 @@ header h1 {
   text-align: left !important;
 }
 
-.save-character-btn {
+.character-actions {
+  display: flex;
+  gap: 10px;
   margin-top: 10px;
   margin-bottom: 10px;
-  width: 100%;
+}
+
+.save-character-btn {
+  flex: 1;
+  padding: 10px;
+  font-size: 15px;
+}
+
+.delete-character-btn {
+  flex: 1;
   padding: 10px;
   font-size: 15px;
 }

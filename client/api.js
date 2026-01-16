@@ -174,6 +174,12 @@ class API {
       body: JSON.stringify({ characterData, displayName })
     });
   }
+
+  async deleteCharacter(roomId, characterId) {
+    return this.request(`/rooms/${roomId}/characters/${characterId}`, {
+      method: 'DELETE'
+    });
+  }
 }
 
 export const api = new API();

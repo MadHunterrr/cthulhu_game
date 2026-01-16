@@ -429,6 +429,20 @@ export const updateCharacter = async (characterId, characterData) => {
   return result.rows[0];
 };
 
+export const deleteCharacter = async (characterId) => {
+  const result = await db.query(
+    'DELETE FROM characters WHERE id = $1 RETURNING *',
+    [characterId]
+  );
+
+  if (result.rows.length === 0) {
+    throw new Error('Character not found');
+  }
+
+  logger.info('Character deleted:', { characterId });
+  return result.rows[0];
+};
+
 export const isCharacterOwner = async (characterId, userId) => {
   const result = await db.query(
     'SELECT * FROM characters WHERE id = $1 AND user_id = $2',

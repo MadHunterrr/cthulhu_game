@@ -41,6 +41,61 @@ class CharacterSheet {
     document.getElementById('characters-tab')?.addEventListener('click', () => {
       this.showCharacters();
     });
+
+    // Socket event listeners for character updates
+    socketClient.onCharacterCreated((data) => {
+      if (data.character) {
+        this.characters.set(data.character.id, data.character);
+        this.renderCharacterList();
+        
+        // Update roomEditor with new character list
+        const roomEditorInstance = window.__roomEditor || this.__roomEditor;
+        if (roomEditorInstance && roomEditorInstance.currentRoom) {
+          roomEditorInstance.setCharacters(this.characters);
+        }
+      }
+    });
+
+    socketClient.onCharacterUpdated((data) => {
+      if (data.character) {
+        const oldCharacter = this.characters.get(data.character.id);
+        this.characters.set(data.character.id, data.character);
+        
+        // If this character is currently being viewed, re-render it
+        if (this.selectedCharacterId === data.character.id) {
+          this.renderCharacterSheet(data.character.id);
+        }
+        
+        // Update the character list in case name changed
+        this.renderCharacterList();
+        
+        // Update roomEditor with updated character list
+        const roomEditorInstance = window.__roomEditor || this.__roomEditor;
+        if (roomEditorInstance && roomEditorInstance.currentRoom) {
+          roomEditorInstance.setCharacters(this.characters);
+        }
+      }
+    });
+
+    socketClient.onCharacterDeleted((data) => {
+      if (data.characterId) {
+        this.characters.delete(data.characterId);
+        
+        // Clear selection if deleted character was selected
+        if (this.selectedCharacterId === data.characterId) {
+          this.selectedCharacterId = null;
+          document.getElementById('character-sheet-container').innerHTML = '<p class="placeholder">Select a character to view their card</p>';
+        }
+        
+        this.renderCharacterList();
+        
+        // Update roomEditor
+        const roomEditorInstance = window.__roomEditor || this.__roomEditor;
+        if (roomEditorInstance && roomEditorInstance.currentRoom) {
+          roomEditorInstance.setCharacters(this.characters);
+        }
+      }
+    });
   }
 
   async loadCharacters() {
@@ -247,7 +302,10 @@ class CharacterSheet {
           <div class="character-basic-info">
             <input type="text" class="char-name-input" value="${data.investigatorInfo?.name || ''}" 
               placeholder="${i18n.t('room.characterName')}" ${!canEdit ? 'readonly' : (nameReadonly ? 'readonly' : '')} />
-            ${canEdit ? '<button class="save-character-btn primary-btn">' + i18n.t('room.saveCharacter') + '</button>' : ''}
+            <div class="character-actions">
+              ${canEdit ? '<button class="save-character-btn primary-btn">' + i18n.t('room.saveCharacter') + '</button>' : ''}
+              ${this.isHost ? '<button class="delete-character-btn secondary-btn">Delete Character</button>' : ''}
+            </div>
             <div class="char-info-grid">
               <div class="char-field">
                 <label>${i18n.t('room.occupation')}</label>
@@ -274,23 +332,51 @@ class CharacterSheet {
         </div>
         
         <div class="character-body">
-          <div class="characteristics-section">
-            <h3>${i18n.t('room.characteristics')}</h3>
-            <div class="characteristics-grid">
+          <div class="characteristics-section collapseable-section">
+            <h3 class="collapseable-header">
+              <span class="collapse-icon">▼</span>
+              ${i18n.t('room.characteristics')}
+            </h3>
+            <div class="characteristics-grid collapseable-content">
               ${this.renderCharacteristics(data.characteristics, canEdit)}
             </div>
           </div>
 
-          <div class="skills-section">
-            <h3>${i18n.t('room.skills')}</h3>
-            <div class="skills-list">
+          <div class="derived-section collapseable-section">
+            <h3 class="collapseable-header">
+              <span class="collapse-icon">▼</span>
+              ${i18n.t('room.derivedAttributes')}
+            </h3>
+            <div class="derived-grid collapseable-content">
+              ${this.renderDerivedAttributes(data.derivedAttributes, canEdit)}
+            </div>
+          </div>
+
+          <div class="skills-section collapseable-section">
+            <h3 class="collapseable-header">
+              <span class="collapse-icon">▼</span>
+              ${i18n.t('room.skills')}
+            </h3>
+            <div class="skills-list collapseable-content">
               ${this.renderSkills(data.skills, canEdit)}
+            </div>
+          </div>
+
+          <div class="combat-section collapseable-section">
+            <h3 class="collapseable-header">
+              <span class="collapse-icon">▼</span>
+              ${i18n.t('room.combat')}
+            </h3>
+            <div class="combat-content collapseable-content">
+              ${this.renderCombat(data.combat, canEdit)}
             </div>
           </div>
         </div>
       </div>
     `;
 
+    this.setupCollapseListeners();
+    
     if (canEdit) {
       this.setupCharacterSheetListeners(characterId);
     }
@@ -363,15 +449,15 @@ class CharacterSheet {
         </div>
       </div>
       <div class="derived-item">
-        <label>Movement Rate</label>
+        <label>${i18n.t('room.movementRate')}</label>
         <input type="number" data-derived="movement" value="${derived.movementRate || 8}" ${canEdit ? '' : 'readonly'} />
       </div>
       <div class="derived-item">
-        <label>Build</label>
+        <label>${i18n.t('room.build')}</label>
         <input type="number" data-derived="build" value="${derived.build || 0}" ${canEdit ? '' : 'readonly'} />
       </div>
       <div class="derived-item">
-        <label>Damage Bonus</label>
+        <label>${i18n.t('room.damageBonus')}</label>
         <input type="text" data-derived="damage-bonus" value="${derived.damageBonus || '0'}" ${canEdit ? '' : 'readonly'} />
       </div>
     `;
@@ -423,7 +509,16 @@ class CharacterSheet {
     const weapons = combat.weapons || [];
     return `
       <div class="combat-weapons">
-        <h4>Weapons</h4>
+        <h4>${i18n.t('room.weapons')}</h4>
+        <div class="weapon-header">
+          <span>${i18n.t('room.weaponName')}</span>
+          <span>${i18n.t('room.weaponSkill')}</span>
+          <span>${i18n.t('room.weaponDamage')}</span>
+          <span>${i18n.t('room.weaponRange')}</span>
+          <span>${i18n.t('room.weaponAttacks')}</span>
+          <span>${i18n.t('room.weaponAmmo')}</span>
+          <span>${i18n.t('room.weaponMalfunction')}</span>
+        </div>
         ${weapons.map((weapon, index) => `
           <div class="weapon-item">
             <input type="text" data-combat="weapon-name" data-index="${index}" value="${weapon.name || ''}" placeholder="Weapon" ${canEdit ? '' : 'readonly'} />
@@ -437,9 +532,9 @@ class CharacterSheet {
         `).join('')}
       </div>
       <div class="combat-armor">
-        <label>Armor Rating:</label>
+        <label>${i18n.t('room.armorRating')}:</label>
         <input type="number" data-combat="armor-rating" value="${combat.armorRating || 0}" ${canEdit ? '' : 'readonly'} />
-        <label>Armor Description:</label>
+        <label>${i18n.t('room.armorDescription')}:</label>
         <input type="text" data-combat="armor-desc" value="${combat.armorDescription || 'None'}" ${canEdit ? '' : 'readonly'} />
       </div>
     `;
@@ -608,6 +703,25 @@ class CharacterSheet {
     `;
   }
 
+  setupCollapseListeners() {
+    const collapseHeaders = document.querySelectorAll('.collapseable-header');
+    collapseHeaders.forEach(header => {
+      header.addEventListener('click', () => {
+        const section = header.closest('.collapseable-section');
+        const content = section.querySelector('.collapseable-content');
+        const icon = header.querySelector('.collapse-icon');
+        
+        if (content.style.display === 'none') {
+          content.style.display = '';
+          icon.textContent = '▼';
+        } else {
+          content.style.display = 'none';
+          icon.textContent = '▶';
+        }
+      });
+    });
+  }
+
   setupCharacterSheetListeners(characterId) {
     // Portrait upload
     const portraitBtn = document.querySelector('.upload-portrait-btn');
@@ -619,6 +733,12 @@ class CharacterSheet {
     const saveBtn = document.querySelector('.save-character-btn');
     if (saveBtn) {
       saveBtn.onclick = () => this.saveCharacter(characterId);
+    }
+
+    // Delete button (host only)
+    const deleteBtn = document.querySelector('.delete-character-btn');
+    if (deleteBtn) {
+      deleteBtn.onclick = () => this.deleteCharacter(characterId);
     }
 
     // Auto-update half and fifth values when characteristic value changes
@@ -727,6 +847,42 @@ class CharacterSheet {
     input.click();
   }
 
+  async deleteCharacter(characterId) {
+    const character = Array.from(this.characters.values()).find(c => c.id === characterId);
+    if (!character) return;
+
+    const characterName = character.character_data?.investigatorInfo?.name || 'Unnamed Character';
+    if (!confirm(`Are you sure you want to delete ${characterName}? This action cannot be undone.`)) {
+      return;
+    }
+
+    try {
+      await api.deleteCharacter(this.currentRoom.id, characterId);
+      
+      // Remove from local state
+      this.characters.delete(characterId);
+      
+      // Clear selection if deleted character was selected
+      if (this.selectedCharacterId === characterId) {
+        this.selectedCharacterId = null;
+        document.getElementById('character-sheet-container').innerHTML = '<p class="placeholder">Select a character to view their card</p>';
+      }
+      
+      this.renderCharacterList();
+      
+      // Update roomEditor
+      const roomEditorInstance = window.__roomEditor || this.__roomEditor;
+      if (roomEditorInstance && roomEditorInstance.currentRoom) {
+        roomEditorInstance.setCharacters(this.characters);
+      }
+      
+      // Server will broadcast character:deleted event to all users
+    } catch (error) {
+      console.error('Failed to delete character:', error);
+      alert('Failed to delete character');
+    }
+  }
+
   async saveCharacter(characterId) {
     const character = Array.from(this.characters.values()).find(c => c.id === characterId);
     if (!character) return;
@@ -738,13 +894,24 @@ class CharacterSheet {
     if (!character.character_data) character.character_data = { investigatorInfo: {} };
     if (!character.character_data.investigatorInfo) character.character_data.investigatorInfo = {};
     
+    // Determine if this is the current user's own character
+    const isOwnCharacter = this.currentUser 
+      ? character.user_id === this.currentUser.id 
+      : character.display_name === this.displayName;
+    
     // For player characters, name must match their display name/username
     const isNPC = character.character_type === 'npc';
     if (isNPC && this.isHost) {
       // Host can edit NPC names
       character.character_data.investigatorInfo.name = container.querySelector('.char-name-input')?.value || '';
+    } else if (isOwnCharacter) {
+      // Own character: enforce display name/username
+      character.character_data.investigatorInfo.name = this.currentUser ? this.currentUser.username : this.displayName;
+    } else if (this.isHost) {
+      // Host editing another player's character: use the character's existing name or the input value
+      character.character_data.investigatorInfo.name = container.querySelector('.char-name-input')?.value || character.character_data.investigatorInfo.name || '';
     } else {
-      // Player character: enforce display name/username
+      // Non-host editing someone else's character (shouldn't happen, but fallback)
       character.character_data.investigatorInfo.name = this.currentUser ? this.currentUser.username : this.displayName;
     }
     
@@ -768,6 +935,116 @@ class CharacterSheet {
       character.character_data.characteristics[char].fifth = Math.floor(value / 5);
     });
 
+    // Update derived attributes
+    if (!character.character_data.derivedAttributes) character.character_data.derivedAttributes = {};
+    container.querySelectorAll('[data-derived]').forEach(input => {
+      const field = input.dataset.derived;
+      if (field === 'hp-current') {
+        if (!character.character_data.derivedAttributes.hitPoints) character.character_data.derivedAttributes.hitPoints = {};
+        character.character_data.derivedAttributes.hitPoints.current = parseInt(input.value) || 0;
+      } else if (field === 'hp-max') {
+        if (!character.character_data.derivedAttributes.hitPoints) character.character_data.derivedAttributes.hitPoints = {};
+        character.character_data.derivedAttributes.hitPoints.maximum = parseInt(input.value) || 0;
+      } else if (field === 'sanity-current') {
+        if (!character.character_data.derivedAttributes.sanityPoints) character.character_data.derivedAttributes.sanityPoints = {};
+        character.character_data.derivedAttributes.sanityPoints.current = parseInt(input.value) || 0;
+      } else if (field === 'sanity-max') {
+        if (!character.character_data.derivedAttributes.sanityPoints) character.character_data.derivedAttributes.sanityPoints = {};
+        character.character_data.derivedAttributes.sanityPoints.maximum = parseInt(input.value) || 0;
+      } else if (field === 'mp-current') {
+        if (!character.character_data.derivedAttributes.magicPoints) character.character_data.derivedAttributes.magicPoints = {};
+        character.character_data.derivedAttributes.magicPoints.current = parseInt(input.value) || 0;
+      } else if (field === 'mp-max') {
+        if (!character.character_data.derivedAttributes.magicPoints) character.character_data.derivedAttributes.magicPoints = {};
+        character.character_data.derivedAttributes.magicPoints.maximum = parseInt(input.value) || 0;
+      } else if (field === 'luck-current') {
+        if (!character.character_data.derivedAttributes.luck) character.character_data.derivedAttributes.luck = {};
+        character.character_data.derivedAttributes.luck.current = parseInt(input.value) || 0;
+      } else if (field === 'luck-max') {
+        if (!character.character_data.derivedAttributes.luck) character.character_data.derivedAttributes.luck = {};
+        character.character_data.derivedAttributes.luck.maximum = parseInt(input.value) || 0;
+      } else if (field === 'movement') {
+        character.character_data.derivedAttributes.movementRate = parseInt(input.value) || 8;
+      } else if (field === 'build') {
+        character.character_data.derivedAttributes.build = parseInt(input.value) || 0;
+      } else if (field === 'damage-bonus') {
+        character.character_data.derivedAttributes.damageBonus = input.value || '0';
+      }
+    });
+
+    // Update skills
+    if (!character.character_data.skills) character.character_data.skills = {};
+    
+    // Update simple skills
+    container.querySelectorAll('.skill-item:not(.skill-array-item)').forEach(item => {
+      const checkbox = item.querySelector('[data-skill][data-field="checked"]');
+      const valueInput = item.querySelector('[data-skill][data-field="value"]');
+      if (checkbox && valueInput) {
+        const skillName = checkbox.dataset.skill;
+        if (!character.character_data.skills[skillName]) {
+          character.character_data.skills[skillName] = { base: 0, value: 0, checked: false };
+        }
+        character.character_data.skills[skillName].checked = checkbox.checked;
+        character.character_data.skills[skillName].value = parseInt(valueInput.value) || 0;
+      }
+    });
+
+    // Update array skills (artCraft, fighting, firearms, etc.)
+    const arraySkillGroups = {};
+    container.querySelectorAll('.skill-array-item').forEach(item => {
+      const specialtyInput = item.querySelector('.skill-specialty');
+      const valueInput = item.querySelector('[data-field="value"]');
+      const checkbox = item.querySelector('[data-field="checked"]');
+      
+      if (specialtyInput && valueInput && checkbox) {
+        const skillName = specialtyInput.dataset.skill;
+        const index = parseInt(specialtyInput.dataset.index);
+        
+        if (!arraySkillGroups[skillName]) arraySkillGroups[skillName] = [];
+        
+        arraySkillGroups[skillName][index] = {
+          specialty: specialtyInput.value || '',
+          language: specialtyInput.value || '', // For language skills
+          base: parseInt(item.querySelector('[data-field="base"]')?.value) || 1,
+          value: parseInt(valueInput.value) || 0,
+          checked: checkbox.checked
+        };
+      }
+    });
+    
+    // Merge array skills into character data
+    Object.keys(arraySkillGroups).forEach(skillName => {
+      character.character_data.skills[skillName] = arraySkillGroups[skillName].filter(s => s != null);
+    });
+
+    // Update combat/weapons
+    if (!character.character_data.combat) character.character_data.combat = { weapons: [] };
+    
+    const weaponItems = container.querySelectorAll('.weapon-item');
+    const weapons = [];
+    weaponItems.forEach(item => {
+      const index = item.querySelector('[data-combat][data-index]')?.dataset.index;
+      if (index !== undefined) {
+        const weapon = {
+          name: item.querySelector('[data-combat="weapon-name"]')?.value || '',
+          skill: item.querySelector('[data-combat="weapon-skill"]')?.value || '',
+          damage: item.querySelector('[data-combat="weapon-damage"]')?.value || '',
+          range: item.querySelector('[data-combat="weapon-range"]')?.value || '',
+          attacks: parseInt(item.querySelector('[data-combat="weapon-attacks"]')?.value) || 1,
+          ammo: item.querySelector('[data-combat="weapon-ammo"]')?.value || '',
+          malfunction: item.querySelector('[data-combat="weapon-malfunction"]')?.value || ''
+        };
+        weapons.push(weapon);
+      }
+    });
+    character.character_data.combat.weapons = weapons;
+    
+    // Update armor
+    const armorRating = container.querySelector('[data-combat="armor-rating"]')?.value;
+    const armorDesc = container.querySelector('[data-combat="armor-desc"]')?.value;
+    if (armorRating !== undefined) character.character_data.combat.armorRating = parseInt(armorRating) || 0;
+    if (armorDesc !== undefined) character.character_data.combat.armorDescription = armorDesc || 'None';
+
     try {
       let updatedCharacter;
       if (this.currentUser) {
@@ -786,7 +1063,6 @@ class CharacterSheet {
         this.renderCharacterList();
       }
       
-      alert(i18n.t('room.characterSaved'));
       // The server will broadcast character:updated event to all other users in the room
     } catch (error) {
       console.error('Failed to save character:', error);

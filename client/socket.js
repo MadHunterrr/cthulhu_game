@@ -261,6 +261,11 @@ class SocketClient {
     this.socket.on('character:updated', callback);
   }
 
+  onCharacterDeleted(callback) {
+    if (!this.socket) return;
+    this.socket.on('character:deleted', callback);
+  }
+
   onBackgroundUpdate(callback) {
     if (!this.socket) return;
     this.socket.on('room:backgroundUpdate', callback);
