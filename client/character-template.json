@@ -173,7 +173,7 @@
     ],
     "spendingLevel": "",
     "cash": 0,
-    "assets": []
+    "assets": ""
   },
   "fellowInvestigators": [
     {
@@ -191,41 +191,9 @@
       "notes": ""
     }
   ],
-  "phobiasManias": [],
-  "tomes": [
-    {
-      "title": "",
-      "author": "",
-      "language": "",
-      "sanityLoss": "",
-      "mythos": 0,
-      "studyTime": "",
-      "spellsContained": [],
-      "notes": ""
-    }
-  ],
-  "spells": [
-    {
-      "name": "",
-      "cost": "",
-      "castingTime": "",
-      "description": ""
-    }
-  ],
-  "artifacts": [
-    {
-      "name": "",
-      "description": "",
-      "powers": "",
-      "sanityLoss": ""
-    }
-  ],
+  "phobiasManias": "",
   "notes": {
     "investigatorNotes": "",
     "keeperNotes": ""
-  },
-  "experience": {
-    "totalExperience": 0,
-    "improvements": []
   }
 }

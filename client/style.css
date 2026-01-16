@@ -1463,103 +1463,103 @@ header h1 {
 
 .characteristics-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 15px;
 }
 
 .characteristic-item {
   background: #0a0a0a;
-  padding: 15px;
+  padding: 10px 15px;
   border-radius: 6px;
   border: 1px solid #333;
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 
 .characteristic-item label {
   display: block;
-  font-size: 12px;
+  font-size: 13px;
   color: #888;
-  margin-bottom: 8px;
   font-weight: 600;
+  min-width: 50px;
+  flex-shrink: 0;
 }
 
 .characteristic-item input {
-  width: 100%;
-  padding: 10px;
-  font-size: 20px;
+  width: 60px;
+  padding: 6px;
+  font-size: 16px;
   font-weight: bold;
   text-align: center;
   background: #1a1a1a;
   color: #fff;
   border: 2px solid #444;
   border-radius: 4px;
+  flex-shrink: 0;
+}
+
+.characteristic-item input[readonly] {
+  background: #0a0a0a;
+  color: #888;
+  cursor: not-allowed;
+  border-color: #333;
 }
 
 .derived-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 15px;
 }
 
 .derived-item {
   background: #0a0a0a;
-  padding: 15px;
+  padding: 10px 15px;
   border-radius: 6px;
   border: 1px solid #333;
   display: flex;
-  flex-direction: column;
-  gap: 8px;
+  align-items: center;
+  gap: 10px;
 }
 
 .derived-item label {
-  font-size: 12px;
+  font-size: 13px;
   color: #888;
   font-weight: 600;
+  min-width: 100px;
+  flex-shrink: 0;
 }
 
-.derived-values {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.derived-values input {
+.derived-item input {
   width: 60px;
-  padding: 8px;
-  font-size: 18px;
+  padding: 6px;
+  font-size: 16px;
   font-weight: bold;
   text-align: center;
   background: #1a1a1a;
   color: #fff;
   border: 2px solid #444;
   border-radius: 4px;
+  flex-shrink: 0;
 }
 
-.derived-values span {
+.derived-item input[readonly] {
+  background: #0a0a0a;
+  color: #888;
+  cursor: not-allowed;
+  border-color: #333;
+}
+
+.derived-item span {
   color: #888;
   font-size: 14px;
+  flex-shrink: 0;
 }
 
 .derived-note {
   font-size: 11px;
   color: #666;
   margin-left: 5px;
-}
-
-.derived-item input {
-  width: 60px;
-  padding: 8px;
-  font-size: 18px;
-  font-weight: bold;
-  text-align: center;
-  background: #1a1a1a;
-  color: #fff;
-  border: 2px solid #444;
-  border-radius: 4px;
-}
-
-.derived-item span {
-  color: #888;
-  font-size: 14px;
 }
 
 .skills-list {
@@ -1905,3 +1905,372 @@ header h1 {
 .add-character-btn:hover {
   background: #a00000;
 }
+
+/* Possessions Section */
+.possessions-section h3 {
+  margin: 0 0 15px 0;
+  font-size: 18px;
+  color: #8b0000;
+  border-bottom: 1px solid #333;
+  padding-bottom: 10px;
+}
+
+.possessions-content {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.possessions-field {
+  background: #0a0a0a;
+  padding: 15px;
+  border-radius: 6px;
+  border: 1px solid #333;
+}
+
+.possessions-money {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 15px;
+}
+
+.possession-input-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.possession-input-group label {
+  font-size: 13px;
+  color: #888;
+  font-weight: 600;
+}
+
+.possession-input-group input {
+  padding: 8px;
+  background: #1a1a1a;
+  color: #fff;
+  border: 1px solid #444;
+  border-radius: 4px;
+  font-size: 13px;
+}
+
+.possessions-gear h4 {
+  margin: 0 0 10px 0;
+  font-size: 14px;
+  color: #888;
+  font-weight: 600;
+}
+
+.gear-header {
+  display: grid;
+  grid-template-columns: 2fr 0.5fr 2fr 40px;
+  gap: 8px;
+  padding: 8px 10px;
+  margin-bottom: 5px;
+}
+
+.gear-header span {
+  font-size: 11px;
+  color: #888;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.gear-item {
+  display: grid;
+  grid-template-columns: 2fr 0.5fr 2fr 40px;
+  gap: 8px;
+  padding: 10px;
+  background: #0a0a0a;
+  border-radius: 4px;
+  border: 1px solid #333;
+  margin-bottom: 10px;
+}
+
+.gear-item input {
+  padding: 6px;
+  background: #1a1a1a;
+  color: #fff;
+  border: 1px solid #444;
+  border-radius: 4px;
+  font-size: 12px;
+  min-width: 0;
+}
+
+.remove-gear-btn {
+  padding: 4px 8px;
+  background: #8b0000;
+  color: #fff;
+  border: 1px solid #660000;
+  border-radius: 4px;
+  font-size: 16px;
+  cursor: pointer;
+  line-height: 1;
+}
+
+.remove-gear-btn:hover {
+  background: #a00000;
+}
+
+.add-gear-btn {
+  margin-top: 10px;
+  width: 100%;
+  padding: 8px;
+  font-size: 14px;
+}
+
+.possessions-assets h4 {
+  margin: 0 0 10px 0;
+  font-size: 14px;
+  color: #888;
+  font-weight: 600;
+}
+
+.possessions-assets textarea {
+  width: 100%;
+  min-height: 100px;
+  padding: 10px;
+  background: #0a0a0a;
+  color: #fff;
+  border: 1px solid #333;
+  border-radius: 4px;
+  font-size: 13px;
+  font-family: inherit;
+  resize: vertical;
+}
+
+/* Fellow Investigators Section */
+.investigators-section h3 {
+  margin: 0 0 15px 0;
+  font-size: 18px;
+  color: #8b0000;
+  border-bottom: 1px solid #333;
+  padding-bottom: 10px;
+}
+
+.investigators-content {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.investigator-item {
+  display: grid;
+  grid-template-columns: 1fr 1fr 2fr 40px;
+  gap: 8px;
+  padding: 10px;
+  background: #0a0a0a;
+  border-radius: 4px;
+  border: 1px solid #333;
+}
+
+.investigator-item input,
+.investigator-item textarea {
+  padding: 6px;
+  background: #1a1a1a;
+  color: #fff;
+  border: 1px solid #444;
+  border-radius: 4px;
+  font-size: 12px;
+  min-width: 0;
+}
+
+.investigator-item textarea {
+  min-height: 60px;
+  resize: vertical;
+  font-family: inherit;
+}
+
+.remove-investigator-btn {
+  padding: 4px 8px;
+  background: #8b0000;
+  color: #fff;
+  border: 1px solid #660000;
+  border-radius: 4px;
+  font-size: 16px;
+  cursor: pointer;
+  line-height: 1;
+}
+
+.remove-investigator-btn:hover {
+  background: #a00000;
+}
+
+.add-investigator-btn {
+  margin-top: 10px;
+  width: 100%;
+  padding: 8px;
+  font-size: 14px;
+}
+
+/* Encounters Section */
+.encounters-section h3 {
+  margin: 0 0 15px 0;
+  font-size: 18px;
+  color: #8b0000;
+  border-bottom: 1px solid #333;
+  padding-bottom: 10px;
+}
+
+.encounters-content {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.encounter-item {
+  display: grid;
+  grid-template-columns: 1fr 0.8fr 1fr 0.8fr 40px;
+  gap: 8px;
+  padding: 10px;
+  background: #0a0a0a;
+  border-radius: 4px;
+  border: 1px solid #333;
+  grid-template-areas:
+    "name date location outcome remove"
+    "notes notes notes notes remove";
+}
+
+.encounter-item input:nth-child(1) { grid-area: name; }
+.encounter-item input:nth-child(2) { grid-area: date; }
+.encounter-item input:nth-child(3) { grid-area: location; }
+.encounter-item input:nth-child(4) { grid-area: outcome; }
+.encounter-item textarea { grid-area: notes; }
+.encounter-item button { grid-area: remove; }
+
+.encounter-item input,
+.encounter-item textarea {
+  padding: 6px;
+  background: #1a1a1a;
+  color: #fff;
+  border: 1px solid #444;
+  border-radius: 4px;
+  font-size: 12px;
+  min-width: 0;
+}
+
+.encounter-item textarea {
+  min-height: 60px;
+  resize: vertical;
+  font-family: inherit;
+}
+
+.remove-encounter-btn {
+  padding: 4px 8px;
+  background: #8b0000;
+  color: #fff;
+  border: 1px solid #660000;
+  border-radius: 4px;
+  font-size: 16px;
+  cursor: pointer;
+  line-height: 1;
+  align-self: start;
+}
+
+.remove-encounter-btn:hover {
+  background: #a00000;
+}
+
+.add-encounter-btn {
+  margin-top: 10px;
+  width: 100%;
+  padding: 8px;
+  font-size: 14px;
+}
+
+/* Phobias Section */
+.phobias-section h3 {
+  margin: 0 0 15px 0;
+  font-size: 18px;
+  color: #8b0000;
+  border-bottom: 1px solid #333;
+  padding-bottom: 10px;
+}
+
+.phobias-content {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.phobia-item {
+  display: grid;
+  grid-template-columns: 1fr 40px;
+  gap: 8px;
+  padding: 10px;
+  background: #0a0a0a;
+  border-radius: 4px;
+  border: 1px solid #333;
+}
+
+.phobia-item input {
+  padding: 8px;
+  background: #1a1a1a;
+  color: #fff;
+  border: 1px solid #444;
+  border-radius: 4px;
+  font-size: 13px;
+}
+
+.remove-phobia-btn {
+  padding: 4px 8px;
+  background: #8b0000;
+  color: #fff;
+  border: 1px solid #660000;
+  border-radius: 4px;
+  font-size: 16px;
+  cursor: pointer;
+  line-height: 1;
+}
+
+.remove-phobia-btn:hover {
+  background: #a00000;
+}
+
+.add-phobia-btn {
+  margin-top: 10px;
+  width: 100%;
+  padding: 8px;
+  font-size: 14px;
+}
+
+/* Notes Section */
+.notes-section h3 {
+  margin: 0 0 15px 0;
+  font-size: 18px;
+  color: #8b0000;
+  border-bottom: 1px solid #333;
+  padding-bottom: 10px;
+}
+
+.notes-field {
+  background: #0a0a0a;
+  padding: 15px;
+  border-radius: 6px;
+  border: 1px solid #333;
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+}
+
+.notes-field label {
+  font-size: 13px;
+  color: #888;
+  font-weight: 600;
+  margin-bottom: 5px;
+}
+
+.notes-field textarea {
+  min-height: 120px;
+  padding: 10px;
+  background: #1a1a1a;
+  color: #fff;
+  border: 1px solid #444;
+  border-radius: 4px;
+  font-size: 13px;
+  font-family: inherit;
+  resize: vertical;
+}
+

@@ -287,9 +287,8 @@ class CharacterSheet {
                     (!this.currentUser && character.character_data?.investigatorInfo?.name === this.displayName);
     const data = character.character_data || {};
     
-    // Name is readonly for players (it's their nickname), editable by host for NPCs
-    const isNPC = character.character_type === 'npc';
-    const nameReadonly = !this.isHost || !isNPC;
+    // Host can edit any character name, players cannot edit their own name (it's their nickname)
+    const canEditName = this.isHost || (!this.currentUser && character.character_data?.investigatorInfo?.name === this.displayName);
 
     container.innerHTML = `
       <div class="character-sheet">
@@ -302,7 +301,7 @@ class CharacterSheet {
           </div>
           <div class="character-basic-info">
             <input type="text" class="char-name-input" value="${data.investigatorInfo?.name || ''}" 
-              placeholder="${i18n.t('room.characterName')}" ${!canEdit ? 'readonly' : (nameReadonly ? 'readonly' : '')} />
+              placeholder="${i18n.t('room.characterName')}" ${!canEdit ? 'readonly' : (!canEditName ? 'readonly' : '')} />
             <div class="character-actions">
               ${canEdit ? '<button class="save-character-btn primary-btn">' + i18n.t('room.saveCharacter') + '</button>' : ''}
               ${this.isHost ? '<button class="delete-character-btn secondary-btn">Delete Character</button>' : ''}
@@ -382,6 +381,56 @@ class CharacterSheet {
               ${this.renderBackstory(data.backstory, canEdit)}
             </div>
           </div>
+
+          <div class="possessions-section collapseable-section">
+            <h3 class="collapseable-header">
+              <span class="collapse-icon">▼</span>
+              ${i18n.t('room.possessions')}
+            </h3>
+            <div class="possessions-content collapseable-content">
+              ${this.renderPossessions(data.possessionsEquipment, canEdit)}
+            </div>
+          </div>
+
+          <div class="investigators-section collapseable-section">
+            <h3 class="collapseable-header">
+              <span class="collapse-icon">▼</span>
+              ${i18n.t('room.fellowInvestigators')}
+            </h3>
+            <div class="investigators-content collapseable-content">
+              ${this.renderFellowInvestigators(data.fellowInvestigators, canEdit)}
+            </div>
+          </div>
+
+          <div class="encounters-section collapseable-section">
+            <h3 class="collapseable-header">
+              <span class="collapse-icon">▼</span>
+              ${i18n.t('room.encounters')}
+            </h3>
+            <div class="encounters-content collapseable-content">
+              ${this.renderEncounters(data.encounters, canEdit)}
+            </div>
+          </div>
+
+          <div class="phobias-section collapseable-section">
+            <h3 class="collapseable-header">
+              <span class="collapse-icon">▼</span>
+              ${i18n.t('room.phobiasManias')}
+            </h3>
+            <div class="phobias-content collapseable-content">
+              ${this.renderPhobias(data.phobiasManias, canEdit)}
+            </div>
+          </div>
+
+          <div class="notes-section collapseable-section">
+            <h3 class="collapseable-header">
+              <span class="collapse-icon">▼</span>
+              ${i18n.t('room.notes')}
+            </h3>
+            <div class="notes-content collapseable-content">
+              ${this.renderNotes(data.notes, canEdit, this.isHost)}
+            </div>
+          </div>
         </div>
       </div>
     `;
@@ -397,23 +446,14 @@ class CharacterSheet {
     const chars = ['strength', 'constitution', 'size', 'dexterity', 'appearance', 'intelligence', 'power', 'education'];
     return chars.map(char => {
       const charData = characteristics[char] || { value: 50, half: 25, fifth: 10 };
+      const half = charData.half || Math.floor((charData.value || 50) / 2);
+      const fifth = charData.fifth || Math.floor((charData.value || 50) / 5);
       return `
         <div class="characteristic-item">
           <label>${i18n.t(`room.char_${char}`)}</label>
-          <div class="char-values">
-            <div class="char-value-group">
-              <span class="char-label">Value:</span>
-              <input type="number" data-char="${char}" data-field="value" value="${charData.value || 50}" ${canEdit ? '' : 'readonly'} />
-            </div>
-            <div class="char-value-group">
-              <span class="char-label">Half:</span>
-              <span class="char-readonly">${charData.half || Math.floor((charData.value || 50) / 2)}</span>
-            </div>
-            <div class="char-value-group">
-              <span class="char-label">Fifth:</span>
-              <span class="char-readonly">${charData.fifth || Math.floor((charData.value || 50) / 5)}</span>
-            </div>
-          </div>
+          <input type="number" data-char="${char}" data-field="value" value="${charData.value || 50}" ${canEdit ? '' : 'readonly'} />
+          <input type="number" data-char="${char}" data-field="half" value="${half}" readonly />
+          <input type="number" data-char="${char}" data-field="fifth" value="${fifth}" readonly />
         </div>
       `;
     }).join('');
@@ -428,36 +468,28 @@ class CharacterSheet {
     return `
       <div class="derived-item">
         <label>${i18n.t('room.hitPoints')}</label>
-        <div class="derived-values">
-          <input type="number" data-derived="hp-current" value="${hp.current}" ${canEdit ? '' : 'readonly'} />
-          <span>/</span>
-          <input type="number" data-derived="hp-max" value="${hp.maximum}" ${canEdit ? '' : 'readonly'} />
-        </div>
+        <input type="number" data-derived="hp-current" value="${hp.current}" ${canEdit ? '' : 'readonly'} />
+        <span>/</span>
+        <input type="number" data-derived="hp-max" value="${hp.maximum}" ${canEdit ? '' : 'readonly'} />
       </div>
       <div class="derived-item">
         <label>${i18n.t('room.sanity')}</label>
-        <div class="derived-values">
-          <input type="number" data-derived="sanity-current" value="${sanity.current}" ${canEdit ? '' : 'readonly'} />
-          <span>/</span>
-          <input type="number" data-derived="sanity-max" value="${sanity.maximum}" ${canEdit ? '' : 'readonly'} />
-          <span class="derived-note">(Start: ${sanity.startingValue})</span>
-        </div>
+        <input type="number" data-derived="sanity-current" value="${sanity.current}" ${canEdit ? '' : 'readonly'} />
+        <span>/</span>
+        <input type="number" data-derived="sanity-max" value="${sanity.maximum}" ${canEdit ? '' : 'readonly'} />
+        <span class="derived-note">(Start: ${sanity.startingValue})</span>
       </div>
       <div class="derived-item">
         <label>${i18n.t('room.magic')}</label>
-        <div class="derived-values">
-          <input type="number" data-derived="mp-current" value="${mp.current}" ${canEdit ? '' : 'readonly'} />
-          <span>/</span>
-          <input type="number" data-derived="mp-max" value="${mp.maximum}" ${canEdit ? '' : 'readonly'} />
-        </div>
+        <input type="number" data-derived="mp-current" value="${mp.current}" ${canEdit ? '' : 'readonly'} />
+        <span>/</span>
+        <input type="number" data-derived="mp-max" value="${mp.maximum}" ${canEdit ? '' : 'readonly'} />
       </div>
       <div class="derived-item">
         <label>${i18n.t('room.luck')}</label>
-        <div class="derived-values">
-          <input type="number" data-derived="luck-current" value="${luck.current}" ${canEdit ? '' : 'readonly'} />
-          <span>/</span>
-          <input type="number" data-derived="luck-max" value="${luck.maximum}" ${canEdit ? '' : 'readonly'} />
-        </div>
+        <input type="number" data-derived="luck-current" value="${luck.current}" ${canEdit ? '' : 'readonly'} />
+        <span>/</span>
+        <input type="number" data-derived="luck-max" value="${luck.maximum}" ${canEdit ? '' : 'readonly'} />
       </div>
       <div class="derived-item">
         <label>${i18n.t('room.movementRate')}</label>
@@ -610,59 +642,91 @@ class CharacterSheet {
 
   renderPossessions(possessions = {}, canEdit) {
     const gear = possessions.gear || [];
-    const assets = possessions.assets || [];
     
     return `
-      <div class="possessions-field">
-        <label>Spending Level:</label>
-        <input type="text" data-possessions="spending" value="${possessions.spendingLevel || ''}" ${canEdit ? '' : 'readonly'} />
-        <label>Cash:</label>
-        <input type="number" data-possessions="cash" value="${possessions.cash || 0}" ${canEdit ? '' : 'readonly'} />
-      </div>
       <div class="possessions-gear">
-        <h4>Gear</h4>
+        <h4>${i18n.t('room.gearEquipment')}</h4>
+        <div class="gear-header">
+          <span>${i18n.t('room.item')}</span>
+          <span>${i18n.t('room.quantity')}</span>
+          <span>${i18n.t('room.notes')}</span>
+          ${canEdit ? '<span></span>' : ''}
+        </div>
         ${gear.map((item, index) => `
           <div class="gear-item">
-            <input type="text" data-gear="item" data-index="${index}" value="${item.item || ''}" placeholder="Item" ${canEdit ? '' : 'readonly'} />
-            <input type="number" data-gear="quantity" data-index="${index}" value="${item.quantity || 1}" placeholder="Qty" ${canEdit ? '' : 'readonly'} />
-            <input type="text" data-gear="notes" data-index="${index}" value="${item.notes || ''}" placeholder="Notes" ${canEdit ? '' : 'readonly'} />
+            <input type="text" data-gear="item" data-index="${index}" value="${item.item || ''}" placeholder="${i18n.t('room.itemName')}" ${canEdit ? '' : 'readonly'} />
+            <input type="number" data-gear="quantity" data-index="${index}" value="${item.quantity || 1}" min="1" ${canEdit ? '' : 'readonly'} />
+            <input type="text" data-gear="notes" data-index="${index}" value="${item.notes || ''}" placeholder="${i18n.t('room.notes')}" ${canEdit ? '' : 'readonly'} />
+            ${canEdit ? `<button class="remove-gear-btn" data-index="${index}">−</button>` : ''}
           </div>
         `).join('')}
+        ${canEdit ? `<button class="add-gear-btn primary-btn">+ ${i18n.t('room.addGear')}</button>` : ''}
+      </div>
+      <div class="possessions-field">
+        <div class="possessions-money">
+          <div class="possession-input-group">
+            <label>${i18n.t('room.spendingLevel')}:</label>
+            <input type="text" data-possessions="spending" value="${possessions.spendingLevel || ''}" ${canEdit ? '' : 'readonly'} />
+          </div>
+          <div class="possession-input-group">
+            <label>${i18n.t('room.cash')}:</label>
+            <input type="number" data-possessions="cash" value="${possessions.cash || 0}" ${canEdit ? '' : 'readonly'} />
+          </div>
+        </div>
       </div>
       <div class="possessions-assets">
-        <h4>Assets</h4>
-        <textarea data-possessions="assets" ${canEdit ? '' : 'readonly'}>${assets.join('\n')}</textarea>
+        <h4>${i18n.t('room.assetsProperty')}</h4>
+        <textarea data-possessions="assets" placeholder="${i18n.t('room.assetsPlaceholder')}" ${canEdit ? '' : 'readonly'}>${possessions.assets || ''}</textarea>
       </div>
     `;
   }
 
   renderFellowInvestigators(investigators = [], canEdit) {
-    if (!investigators.length) return '<p>No fellow investigators recorded.</p>';
-    return investigators.map((inv, index) => `
+    const investigatorsHtml = investigators.map((inv, index) => `
       <div class="investigator-item">
-        <input type="text" data-investigator="name" data-index="${index}" value="${inv.name || ''}" placeholder="Name" ${canEdit ? '' : 'readonly'} />
-        <input type="text" data-investigator="relationship" data-index="${index}" value="${inv.relationship || ''}" placeholder="Relationship" ${canEdit ? '' : 'readonly'} />
-        <textarea data-investigator="notes" data-index="${index}" placeholder="Notes" ${canEdit ? '' : 'readonly'}>${inv.notes || ''}</textarea>
+        <input type="text" data-investigator="name" data-index="${index}" value="${inv.name || ''}" placeholder="${i18n.t('room.name')}" ${canEdit ? '' : 'readonly'} />
+        <input type="text" data-investigator="relationship" data-index="${index}" value="${inv.relationship || ''}" placeholder="${i18n.t('room.relationship')}" ${canEdit ? '' : 'readonly'} />
+        <textarea data-investigator="notes" data-index="${index}" placeholder="${i18n.t('room.notes')}" ${canEdit ? '' : 'readonly'}>${inv.notes || ''}</textarea>
+        ${canEdit ? `<button class="remove-investigator-btn" data-index="${index}">−</button>` : ''}
       </div>
     `).join('');
+    
+    return `
+      ${investigators.length === 0 ? '<p class="empty-message">' + i18n.t('room.noInvestigatorsRecorded') + '</p>' : investigatorsHtml}
+      ${canEdit ? '<button class="add-investigator-btn primary-btn">+ ' + i18n.t('room.addInvestigator') + '</button>' : ''}
+    `;
   }
 
   renderEncounters(encounters = [], canEdit) {
-    if (!encounters.length) return '<p>No encounters recorded.</p>';
-    return encounters.map((enc, index) => `
+    const encountersHtml = encounters.map((enc, index) => `
       <div class="encounter-item">
-        <input type="text" data-encounter="name" data-index="${index}" value="${enc.name || ''}" placeholder="Name" ${canEdit ? '' : 'readonly'} />
-        <input type="text" data-encounter="date" data-index="${index}" value="${enc.date || ''}" placeholder="Date" ${canEdit ? '' : 'readonly'} />
-        <input type="text" data-encounter="location" data-index="${index}" value="${enc.location || ''}" placeholder="Location" ${canEdit ? '' : 'readonly'} />
-        <input type="text" data-encounter="outcome" data-index="${index}" value="${enc.outcome || ''}" placeholder="Outcome" ${canEdit ? '' : 'readonly'} />
-        <textarea data-encounter="notes" data-index="${index}" placeholder="Notes" ${canEdit ? '' : 'readonly'}>${enc.notes || ''}</textarea>
+        <input type="text" data-encounter="name" data-index="${index}" value="${enc.name || ''}" placeholder="${i18n.t('room.name')}" ${canEdit ? '' : 'readonly'} />
+        <input type="text" data-encounter="date" data-index="${index}" value="${enc.date || ''}" placeholder="${i18n.t('room.date')}" ${canEdit ? '' : 'readonly'} />
+        <input type="text" data-encounter="location" data-index="${index}" value="${enc.location || ''}" placeholder="${i18n.t('room.location')}" ${canEdit ? '' : 'readonly'} />
+        <input type="text" data-encounter="outcome" data-index="${index}" value="${enc.outcome || ''}" placeholder="${i18n.t('room.outcome')}" ${canEdit ? '' : 'readonly'} />
+        <textarea data-encounter="notes" data-index="${index}" placeholder="${i18n.t('room.notes')}" ${canEdit ? '' : 'readonly'}>${enc.notes || ''}</textarea>
+        ${canEdit ? `<button class="remove-encounter-btn" data-index="${index}">−</button>` : ''}
       </div>
     `).join('');
+    
+    return `
+      ${encounters.length === 0 ? '<p class="empty-message">' + i18n.t('room.noEncountersRecorded') + '</p>' : encountersHtml}
+      ${canEdit ? '<button class="add-encounter-btn primary-btn">+ ' + i18n.t('room.addEncounter') + '</button>' : ''}
+    `;
   }
 
   renderPhobias(phobias = [], canEdit) {
-    if (!phobias.length) return '<p>No phobias or manias recorded.</p>';
-    return `<textarea data-phobias="list" ${canEdit ? '' : 'readonly'}>${phobias.join('\n')}</textarea>`;
+    const phobiasHtml = phobias.map((phobia, index) => `
+      <div class="phobia-item">
+        <input type="text" data-phobia="text" data-index="${index}" value="${phobia || ''}" placeholder="${i18n.t('room.phobiaPlaceholder')}" ${canEdit ? '' : 'readonly'} />
+        ${canEdit ? `<button class="remove-phobia-btn" data-index="${index}">−</button>` : ''}
+      </div>
+    `).join('');
+    
+    return `
+      ${phobias.length === 0 ? '<p class="empty-message">' + i18n.t('room.noPhobiasRecorded') + '</p>' : phobiasHtml}
+      ${canEdit ? '<button class="add-phobia-btn primary-btn">+ ' + i18n.t('room.addPhobia') + '</button>' : ''}
+    `;
   }
 
   renderTomes(tomes = [], canEdit) {
@@ -707,13 +771,15 @@ class CharacterSheet {
     `).join('');
   }
 
-  renderNotes(notes = {}, canEdit) {
+  renderNotes(notes = {}, canEdit, isHost) {
     return `
       <div class="notes-field">
-        <label>Investigator Notes:</label>
-        <textarea data-notes="investigator" ${canEdit ? '' : 'readonly'}>${notes.investigatorNotes || ''}</textarea>
-        <label>Keeper Notes:</label>
-        <textarea data-notes="keeper" ${canEdit ? '' : 'readonly'}>${notes.keeperNotes || ''}</textarea>
+        <label>${i18n.t('room.investigatorNotes')}:</label>
+        <textarea data-notes="investigator" placeholder="${i18n.t('room.investigatorNotesPlaceholder')}" ${canEdit ? '' : 'readonly'}>${notes.investigatorNotes || ''}</textarea>
+        ${isHost ? `
+          <label>${i18n.t('room.keeperNotes')}:</label>
+          <textarea data-notes="keeper" placeholder="${i18n.t('room.keeperNotesPlaceholder')}" ${canEdit ? '' : 'readonly'}>${notes.keeperNotes || ''}</textarea>
+        ` : ''}
       </div>
     `;
   }
@@ -822,13 +888,13 @@ class CharacterSheet {
         const half = Math.floor(value / 2);
         const fifth = Math.floor(value / 5);
         
-        // Find the parent characteristic-item and update the readonly spans
+        // Find the parent characteristic-item and update the readonly inputs
         const charItem = e.target.closest('.characteristic-item');
         if (charItem) {
-          const halfSpan = charItem.querySelector('.char-value-group:nth-child(2) .char-readonly');
-          const fifthSpan = charItem.querySelector('.char-value-group:nth-child(3) .char-readonly');
-          if (halfSpan) halfSpan.textContent = half;
-          if (fifthSpan) fifthSpan.textContent = fifth;
+          const halfInput = charItem.querySelector('input[data-field="half"]');
+          const fifthInput = charItem.querySelector('input[data-field="fifth"]');
+          if (halfInput) halfInput.value = half;
+          if (fifthInput) fifthInput.value = fifth;
         }
       });
     });
@@ -883,6 +949,66 @@ class CharacterSheet {
       btn.onclick = (e) => {
         const index = parseInt(e.target.dataset.index);
         this.removeWeapon(characterId, index);
+      };
+    });
+
+    // Add gear button
+    const addGearBtn = document.querySelector('.add-gear-btn');
+    if (addGearBtn) {
+      addGearBtn.onclick = () => this.addGear(characterId);
+    }
+
+    // Remove gear buttons
+    const removeGearBtns = document.querySelectorAll('.remove-gear-btn');
+    removeGearBtns.forEach(btn => {
+      btn.onclick = (e) => {
+        const index = parseInt(e.target.dataset.index);
+        this.removeGear(characterId, index);
+      };
+    });
+
+    // Add investigator button
+    const addInvestigatorBtn = document.querySelector('.add-investigator-btn');
+    if (addInvestigatorBtn) {
+      addInvestigatorBtn.onclick = () => this.addInvestigator(characterId);
+    }
+
+    // Remove investigator buttons
+    const removeInvestigatorBtns = document.querySelectorAll('.remove-investigator-btn');
+    removeInvestigatorBtns.forEach(btn => {
+      btn.onclick = (e) => {
+        const index = parseInt(e.target.dataset.index);
+        this.removeInvestigator(characterId, index);
+      };
+    });
+
+    // Add encounter button
+    const addEncounterBtn = document.querySelector('.add-encounter-btn');
+    if (addEncounterBtn) {
+      addEncounterBtn.onclick = () => this.addEncounter(characterId);
+    }
+
+    // Remove encounter buttons
+    const removeEncounterBtns = document.querySelectorAll('.remove-encounter-btn');
+    removeEncounterBtns.forEach(btn => {
+      btn.onclick = (e) => {
+        const index = parseInt(e.target.dataset.index);
+        this.removeEncounter(characterId, index);
+      };
+    });
+
+    // Add phobia button
+    const addPhobiaBtn = document.querySelector('.add-phobia-btn');
+    if (addPhobiaBtn) {
+      addPhobiaBtn.onclick = () => this.addPhobia(characterId);
+    }
+
+    // Remove phobia buttons
+    const removePhobiaBtns = document.querySelectorAll('.remove-phobia-btn');
+    removePhobiaBtns.forEach(btn => {
+      btn.onclick = (e) => {
+        const index = parseInt(e.target.dataset.index);
+        this.removePhobia(characterId, index);
       };
     });
   }
@@ -954,6 +1080,103 @@ class CharacterSheet {
     }
 
     weapons.splice(index, 1);
+    this.renderCharacterSheet(characterId);
+  }
+
+  addGear(characterId) {
+    const character = Array.from(this.characters.values()).find(c => c.id === characterId);
+    if (!character || !character.character_data) return;
+
+    if (!character.character_data.possessionsEquipment) character.character_data.possessionsEquipment = { gear: [] };
+    if (!character.character_data.possessionsEquipment.gear) character.character_data.possessionsEquipment.gear = [];
+
+    // Add new empty gear item
+    const newGear = {
+      item: '',
+      quantity: 1,
+      notes: ''
+    };
+
+    character.character_data.possessionsEquipment.gear.push(newGear);
+    this.renderCharacterSheet(characterId);
+  }
+
+  removeGear(characterId, index) {
+    const character = Array.from(this.characters.values()).find(c => c.id === characterId);
+    if (!character || !character.character_data || !character.character_data.possessionsEquipment) return;
+
+    const gear = character.character_data.possessionsEquipment.gear;
+    if (!Array.isArray(gear)) return;
+
+    gear.splice(index, 1);
+    this.renderCharacterSheet(characterId);
+  }
+
+  addInvestigator(characterId) {
+    const character = Array.from(this.characters.values()).find(c => c.id === characterId);
+    if (!character || !character.character_data) return;
+
+    if (!character.character_data.fellowInvestigators) character.character_data.fellowInvestigators = [];
+
+    const newInvestigator = {
+      name: '',
+      relationship: '',
+      notes: ''
+    };
+
+    character.character_data.fellowInvestigators.push(newInvestigator);
+    this.renderCharacterSheet(characterId);
+  }
+
+  removeInvestigator(characterId, index) {
+    const character = Array.from(this.characters.values()).find(c => c.id === characterId);
+    if (!character || !character.character_data || !character.character_data.fellowInvestigators) return;
+
+    character.character_data.fellowInvestigators.splice(index, 1);
+    this.renderCharacterSheet(characterId);
+  }
+
+  addEncounter(characterId) {
+    const character = Array.from(this.characters.values()).find(c => c.id === characterId);
+    if (!character || !character.character_data) return;
+
+    if (!character.character_data.encounters) character.character_data.encounters = [];
+
+    const newEncounter = {
+      name: '',
+      date: '',
+      location: '',
+      outcome: '',
+      notes: ''
+    };
+
+    character.character_data.encounters.push(newEncounter);
+    this.renderCharacterSheet(characterId);
+  }
+
+  removeEncounter(characterId, index) {
+    const character = Array.from(this.characters.values()).find(c => c.id === characterId);
+    if (!character || !character.character_data || !character.character_data.encounters) return;
+
+    character.character_data.encounters.splice(index, 1);
+    this.renderCharacterSheet(characterId);
+  }
+
+  addPhobia(characterId) {
+    const character = Array.from(this.characters.values()).find(c => c.id === characterId);
+    if (!character || !character.character_data) return;
+
+    if (!character.character_data.phobiasManias) character.character_data.phobiasManias = [];
+
+    character.character_data.phobiasManias.push('');
+    this.renderCharacterSheet(characterId);
+  }
+
+  removePhobia(characterId, index) {
+    const character = Array.from(this.characters.values()).find(c => c.id === characterId);
+    if (!character || !character.character_data || !character.character_data.phobiasManias) return;
+
+    character.character_data.phobiasManias.splice(index, 1);
     this.renderCharacterSheet(characterId);
   }
 
@@ -1042,17 +1265,13 @@ class CharacterSheet {
       ? character.user_id === this.currentUser.id 
       : character.display_name === this.displayName;
     
-    // For player characters, name must match their display name/username
-    const isNPC = character.character_type === 'npc';
-    if (isNPC && this.isHost) {
-      // Host can edit NPC names
+    // Host can edit any character name, players cannot edit their own name
+    if (this.isHost) {
+      // Host can change any character name
       character.character_data.investigatorInfo.name = container.querySelector('.char-name-input')?.value || '';
     } else if (isOwnCharacter) {
-      // Own character: enforce display name/username
+      // Own character: enforce display name/username (players cannot change their character name)
       character.character_data.investigatorInfo.name = this.currentUser ? this.currentUser.username : this.displayName;
-    } else if (this.isHost) {
-      // Host editing another player's character: use the character's existing name or the input value
-      character.character_data.investigatorInfo.name = container.querySelector('.char-name-input')?.value || character.character_data.investigatorInfo.name || '';
     } else {
       // Non-host editing someone else's character (shouldn't happen, but fallback)
       character.character_data.investigatorInfo.name = this.currentUser ? this.currentUser.username : this.displayName;
@@ -1069,7 +1288,7 @@ class CharacterSheet {
 
     // Update characteristics
     if (!character.character_data.characteristics) character.character_data.characteristics = {};
-    container.querySelectorAll('[data-char]').forEach(input => {
+    container.querySelectorAll('[data-char][data-field="value"]').forEach(input => {
       const char = input.dataset.char;
       const value = parseInt(input.value) || 0;
       if (!character.character_data.characteristics[char]) character.character_data.characteristics[char] = {};
@@ -1194,6 +1413,35 @@ class CharacterSheet {
     if (armorRating !== undefined) character.character_data.combat.armorRating = parseInt(armorRating) || 0;
     if (armorDesc !== undefined) character.character_data.combat.armorDescription = armorDesc || 'None';
 
+    // Update possessions/equipment
+    if (!character.character_data.possessionsEquipment) character.character_data.possessionsEquipment = {};
+    
+    // Update spending level and cash
+    const spendingLevel = container.querySelector('[data-possessions="spending"]')?.value;
+    const cash = container.querySelector('[data-possessions="cash"]')?.value;
+    if (spendingLevel !== undefined) character.character_data.possessionsEquipment.spendingLevel = spendingLevel || '';
+    if (cash !== undefined) character.character_data.possessionsEquipment.cash = parseInt(cash) || 0;
+    
+    // Update gear
+    const gearItems = container.querySelectorAll('.gear-item');
+    const gear = [];
+    gearItems.forEach(item => {
+      const index = item.querySelector('[data-gear][data-index]')?.dataset.index;
+      if (index !== undefined) {
+        const gearItem = {
+          item: item.querySelector('[data-gear="item"]')?.value || '',
+          quantity: parseInt(item.querySelector('[data-gear="quantity"]')?.value) || 1,
+          notes: item.querySelector('[data-gear="notes"]')?.value || ''
+        };
+        gear.push(gearItem);
+      }
+    });
+    character.character_data.possessionsEquipment.gear = gear;
+    
+    // Update assets
+    const assets = container.querySelector('[data-possessions="assets"]')?.value;
+    if (assets !== undefined) character.character_data.possessionsEquipment.assets = assets || '';
+
     // Update backstory
     if (!character.character_data.backstory) character.character_data.backstory = {};
     
@@ -1222,6 +1470,63 @@ class CharacterSheet {
     const injuriesMental = container.querySelector('[data-backstory="injuries-mental"]')?.value;
     if (injuriesPhysical !== undefined) character.character_data.backstory.injuriesScars.physical = injuriesPhysical || '';
     if (injuriesMental !== undefined) character.character_data.backstory.injuriesScars.mental = injuriesMental || '';
+
+    // Update fellow investigators
+    if (!character.character_data.fellowInvestigators) character.character_data.fellowInvestigators = [];
+    const investigatorItems = container.querySelectorAll('.investigator-item');
+    const investigators = [];
+    investigatorItems.forEach(item => {
+      const index = item.querySelector('[data-investigator][data-index]')?.dataset.index;
+      if (index !== undefined) {
+        const investigator = {
+          name: item.querySelector('[data-investigator="name"]')?.value || '',
+          relationship: item.querySelector('[data-investigator="relationship"]')?.value || '',
+          notes: item.querySelector('[data-investigator="notes"]')?.value || ''
+        };
+        investigators.push(investigator);
+      }
+    });
+    character.character_data.fellowInvestigators = investigators;
+
+    // Update encounters
+    if (!character.character_data.encounters) character.character_data.encounters = [];
+    const encounterItems = container.querySelectorAll('.encounter-item');
+    const encounters = [];
+    encounterItems.forEach(item => {
+      const index = item.querySelector('[data-encounter][data-index]')?.dataset.index;
+      if (index !== undefined) {
+        const encounter = {
+          name: item.querySelector('[data-encounter="name"]')?.value || '',
+          date: item.querySelector('[data-encounter="date"]')?.value || '',
+          location: item.querySelector('[data-encounter="location"]')?.value || '',
+          outcome: item.querySelector('[data-encounter="outcome"]')?.value || '',
+          notes: item.querySelector('[data-encounter="notes"]')?.value || ''
+        };
+        encounters.push(encounter);
+      }
+    });
+    character.character_data.encounters = encounters;
+
+    // Update phobias/manias
+    if (!character.character_data.phobiasManias) character.character_data.phobiasManias = [];
+    const phobiaItems = container.querySelectorAll('.phobia-item input[data-phobia="text"]');
+    const phobias = [];
+    phobiaItems.forEach(input => {
+      const value = input.value?.trim();
+      if (value) phobias.push(value);
+    });
+    character.character_data.phobiasManias = phobias;
+
+    // Update notes
+    if (!character.character_data.notes) character.character_data.notes = {};
+    const investigatorNotes = container.querySelector('[data-notes="investigator"]')?.value;
+    if (investigatorNotes !== undefined) character.character_data.notes.investigatorNotes = investigatorNotes || '';
+    
+    // Only save keeper notes if user is host
+    if (this.isHost) {
+      const keeperNotes = container.querySelector('[data-notes="keeper"]')?.value;
+      if (keeperNotes !== undefined) character.character_data.notes.keeperNotes = keeperNotes || '';
+    }
 
     try {
       let updatedCharacter;
