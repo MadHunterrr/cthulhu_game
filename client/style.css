@@ -646,7 +646,7 @@ header h1 {
 
 .dice-buttons {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
   gap: 5px;
 }
 
@@ -663,14 +663,14 @@ header h1 {
 }
 
 .dice-btn:hover {
-  background: #555;
-  border-color: #888;
-}
-
-.dice-btn.selected {
   background: #8b0000;
   border-color: #a00000;
   color: white;
+}
+
+.dice-btn:active {
+  background: #a00000;
+  transform: scale(0.98);
 }
 
 .dice-btn.editor-mode {
@@ -722,26 +722,63 @@ header h1 {
   border-radius: 4px;
 }
 
-.dice-controls button#roll-btn {
-  padding: 10px;
-  background: #8b0000;
-  color: white;
-  border: none;
-  border-radius: 4px;
-  cursor: pointer;
-  font-weight: bold;
-}
 
-.dice-controls button#roll-btn:hover {
-  background: #a00000;
-}
 
 #dice-results {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  height: 300px;
+  min-height: 300px;
   max-height: 300px;
   overflow-y: auto;
+  margin-bottom: 10px;
+  flex-shrink: 0;
+}
+
+#clear-dice-results-btn {
+  padding: 8px 16px;
+  background: #8b0000;
+  color: white;
+  border: 1px solid #666;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 14px;
+  margin-top: 5px;
+}
+
+#clear-dice-results-btn:hover {
+  background: #a00000;
+  border-color: #888;
+}
+
+.toggle-permission-btn {
+  padding: 10px 16px;
+  background: #444;
+  color: #e0e0e0;
+  border: 2px solid #666;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 14px;
+  margin-bottom: 10px;
+  width: 100%;
+  transition: all 0.2s;
+}
+
+.toggle-permission-btn:hover {
+  background: #555;
+  border-color: #888;
+}
+
+.toggle-permission-btn.active {
+  background: #2a5a2a;
+  border-color: #3a7a3a;
+  color: white;
+}
+
+.toggle-permission-btn.active:hover {
+  background: #3a7a3a;
+  border-color: #4a9a4a;
 }
 
 .roll-result {
@@ -770,6 +807,79 @@ header h1 {
 .roll-result.critical_failure {
   border-left-color: #ff0000;
   background: rgba(255, 0, 0, 0.1);
+}
+
+/* Dice Roll Animation Overlay */
+.dice-roll-overlay {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 9999;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.2s ease-in-out;
+}
+
+.dice-roll-overlay.hidden {
+  display: none;
+}
+
+.dice-roll-overlay.show {
+  display: block;
+  opacity: 1;
+  animation: dicePopIn 0.3s ease-out;
+}
+
+.dice-animation {
+  background: rgba(0, 0, 0, 0.5);
+  border: 1px solid rgba(212, 175, 55, 0.3);
+  border-radius: 15px;
+  padding: 30px 50px;
+  text-align: center;
+  box-shadow: 0 0 20px rgba(212, 175, 55, 0.2);
+}
+
+.dice-icon {
+  font-size: 80px;
+  margin-bottom: 15px;
+}
+
+.dice-roll-overlay.show .dice-icon {
+  animation: diceRoll 0.3s ease-in-out;
+}
+
+.dice-result-text {
+  font-size: 24px;
+  font-weight: bold;
+  color: #d4af37;
+  text-shadow: 0 0 10px rgba(212, 175, 55, 0.5);
+}
+
+@keyframes dicePopIn {
+  0% {
+    transform: translate(-50%, -50%) scale(0.5);
+    opacity: 0;
+  }
+  50% {
+    transform: translate(-50%, -50%) scale(1.1);
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes diceRoll {
+  0%, 100% {
+    transform: rotate(0deg);
+  }
+  25% {
+    transform: rotate(-15deg);
+  }
+  75% {
+    transform: rotate(15deg);
+  }
 }
 
 /* Messages */

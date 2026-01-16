@@ -28,6 +28,9 @@ export const SOCKET_EVENTS = {
   // Dice rolling
   ROLL_DICE: 'dice:roll',
   ROLL_RESULT: 'dice:result',
+  CLEAR_DICE_RESULTS: 'dice:clear',
+  DICE_PERMISSION_CHANGED: 'dice:permissionChanged',
+  TOGGLE_DICE_PERMISSION: 'dice:togglePermission',
 
   // Errors
   ERROR: 'error'

@@ -160,16 +160,27 @@ export const handleRollDice = async (socket, io, data) => {
       }
     }
 
-    // TODO: Check if user has permission to roll (host-controlled rooms)
-
-    let rollResult;
-
-    // Special handling for d100 (Call of Cthulhu)
-    if (diceType === 'd100') {
-      rollResult = diceService.rollD100(skillValue);
-    } else {
-      rollResult = diceService.rollDice(diceType, count || 1);
+    // Check if user is host
+    const isHost = socket.isAuthenticated && await roomService.isUserHost(targetRoomId, socket.userId);
+    
+    // If not host, check if dice rolling is allowed for clients
+    if (!isHost) {
+      const config = await roomService.getRoomConfig(targetRoomId);
+      if (config && config.allowClientDiceRolls === false) {
+        socket.emit(SOCKET_EVENTS.ERROR, { message: 'Only the host can roll dice' });
+        return;
+      }
     }
+
+    // Extract dice sides from diceType (e.g., "d100" -> 100)
+    const diceSides = parseInt(diceType.replace(/^d/, ''));
+    
+    if (isNaN(diceSides) || diceSides < 1) {
+      socket.emit(SOCKET_EVENTS.ERROR, { message: 'Invalid dice type' });
+      return;
+    }
+
+    const rollResult = diceService.rollDice(diceSides, skillValue);
 
     // Save to database only for authenticated users
     if (socket.isAuthenticated && socket.userId) {
@@ -177,7 +188,7 @@ export const handleRollDice = async (socket, io, data) => {
         targetRoomId,
         socket.userId,
         diceType,
-        rollResult.result || rollResult.total,
+        rollResult.result,
         rollResult.resultType || null
       );
     }
@@ -200,6 +211,92 @@ export const handleRollDice = async (socket, io, data) => {
   } catch (error) {
     logger.error('Roll dice error:', error);
     socket.emit(SOCKET_EVENTS.ERROR, { message: 'Failed to roll dice' });
+  }
+};
+
+export const handleClearDiceResults = async (socket, io, data) => {
+  try {
+    const { roomId } = data;
+
+    if (!roomId && !socket.currentRoom) {
+      socket.emit(SOCKET_EVENTS.ERROR, { message: 'Room ID is required' });
+      return;
+    }
+
+    const targetRoomId = roomId || socket.currentRoom;
+
+    // Verify user is host
+    if (socket.isAuthenticated) {
+      const isHost = await roomService.isUserHost(targetRoomId, socket.userId);
+      if (!isHost) {
+        socket.emit(SOCKET_EVENTS.ERROR, { message: 'Only the host can clear dice results' });
+        return;
+      }
+    } else {
+      // Anonymous users cannot clear dice results
+      socket.emit(SOCKET_EVENTS.ERROR, { message: 'Authentication required' });
+      return;
+    }
+
+    // Broadcast clear to all in room
+    io.to(`room:${targetRoomId}`).emit(SOCKET_EVENTS.CLEAR_DICE_RESULTS);
+
+    logger.info('Dice results cleared:', { 
+      userId: socket.userId, 
+      username: socket.username,
+      roomId: targetRoomId
+    });
+  } catch (error) {
+    logger.error('Error clearing dice results:', error);
+    socket.emit(SOCKET_EVENTS.ERROR, { message: 'Failed to clear dice results' });
+  }
+};
+
+export const handleToggleDicePermission = async (socket, io, data) => {
+  try {
+    const { roomId } = data;
+
+    if (!roomId && !socket.currentRoom) {
+      socket.emit(SOCKET_EVENTS.ERROR, { message: 'Room ID is required' });
+      return;
+    }
+
+    const targetRoomId = roomId || socket.currentRoom;
+
+    // Verify user is host
+    if (!socket.isAuthenticated) {
+      socket.emit(SOCKET_EVENTS.ERROR, { message: 'Authentication required' });
+      return;
+    }
+
+    const isHost = await roomService.isUserHost(targetRoomId, socket.userId);
+    if (!isHost) {
+      socket.emit(SOCKET_EVENTS.ERROR, { message: 'Only the host can change dice permissions' });
+      return;
+    }
+
+    // Get current config and toggle permission
+    const config = await roomService.getRoomConfig(targetRoomId);
+    const newPermission = !(config.allowClientDiceRolls !== false); // Default to true if not set
+    config.allowClientDiceRolls = newPermission;
+
+    // Save updated config
+    await roomService.updateRoomConfig(targetRoomId, config);
+
+    // Broadcast permission change to all in room
+    io.to(`room:${targetRoomId}`).emit(SOCKET_EVENTS.DICE_PERMISSION_CHANGED, {
+      allowClientDiceRolls: newPermission
+    });
+
+    logger.info('Dice permission toggled:', { 
+      userId: socket.userId, 
+      username: socket.username,
+      roomId: targetRoomId,
+      allowClientDiceRolls: newPermission
+    });
+  } catch (error) {
+    logger.error('Error toggling dice permission:', error);
+    socket.emit(SOCKET_EVENTS.ERROR, { message: 'Failed to toggle dice permission' });
   }
 };
 

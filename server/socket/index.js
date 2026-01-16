@@ -79,6 +79,8 @@ export const initializeSocket = (httpServer) => {
 
     // Dice rolling
     socket.on(SOCKET_EVENTS.ROLL_DICE, (data) => socketHandlers.handleRollDice(socket, io, data));
+    socket.on(SOCKET_EVENTS.CLEAR_DICE_RESULTS, (data) => socketHandlers.handleClearDiceResults(socket, io, data));
+    socket.on(SOCKET_EVENTS.TOGGLE_DICE_PERMISSION, (data) => socketHandlers.handleToggleDicePermission(socket, io, data));
 
     // Update display name
     socket.on('user:updateName', (data) => socketHandlers.handleUpdateDisplayName(socket, io, data));

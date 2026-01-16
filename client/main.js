@@ -197,15 +197,23 @@ function setupRoomListeners() {
   });
   document.getElementById('create-room-btn').addEventListener('click', handleCreateRoom);
   document.getElementById('leave-room-btn').addEventListener('click', handleLeaveRoom);  document.getElementById('delete-room-btn').addEventListener('click', handleDeleteRoom);  document.getElementById('delete-room-btn').addEventListener('click', handleDeleteRoom);
-  document.getElementById('roll-btn').addEventListener('click', handleRollDice);
+  document.getElementById('clear-dice-results-btn').addEventListener('click', () => {
+    if (currentRoom) {
+      socket.clearDiceResults(currentRoom.id);
+    }
+  });
+
+  document.getElementById('toggle-dice-permission-btn').addEventListener('click', () => {
+    if (currentRoom) {
+      socket.toggleDicePermission(currentRoom.id);
+    }
+  });
   
-  // Setup dice button selection (using event delegation)
+  // Setup dice button direct roll (using event delegation)
   document.addEventListener('click', (e) => {
-    if (e.target.classList.contains('dice-btn') && !e.target.classList.contains('add-dice-btn')) {
-      // Remove selection from all dice buttons
-      document.querySelectorAll('.dice-btn').forEach(btn => btn.classList.remove('selected'));
-      // Select clicked button
-      e.target.classList.add('selected');
+    if (e.target.classList.contains('dice-btn') && !e.target.classList.contains('add-dice-btn') && !e.target.classList.contains('editor-mode')) {
+      const diceValue = e.target.dataset.diceValue;
+      handleRollDice(diceValue);
     }
   });
 }
@@ -326,21 +334,17 @@ async function handleDeleteRoom() {
   }
 }
 
-function handleRollDice() {
+function handleRollDice(diceValue) {
   if (!currentRoom) return;
 
-  // Get selected dice button
-  const selectedDiceBtn = document.querySelector('.dice-btn.selected');
-  if (!selectedDiceBtn) {
+  if (!diceValue) {
     showMessage(i18n.t('messages.selectDiceFirst'), 'error');
     return;
   }
   
-  const diceValue = selectedDiceBtn.dataset.diceValue;
   const diceType = `d${diceValue}`;
-  const skillValue = document.getElementById('skill-value').value;
 
-  socket.rollDice(currentRoom.id, diceType, skillValue ? parseInt(skillValue) : null);
+  socket.rollDice(currentRoom.id, diceType, null);
 }
 
 // Socket listeners
@@ -384,6 +388,24 @@ function setupSocketListeners() {
     const isHost = !isAnonymous && currentUser && data.room.host_id === currentUser.id;
     console.log('Initializing roomEditor - isHost:', isHost, 'hasConfig:', !!data.config);
     
+    // Show clear dice button for host
+    const clearDiceBtn = document.getElementById('clear-dice-results-btn');
+    if (clearDiceBtn) {
+      clearDiceBtn.style.display = isHost ? 'block' : 'none';
+    }
+    
+    // Show toggle dice permission button for host
+    const togglePermBtn = document.getElementById('toggle-dice-permission-btn');
+    if (togglePermBtn) {
+      togglePermBtn.style.display = isHost ? 'block' : 'none';
+    }
+    
+    // Initialize dice permission UI
+    if (data.config) {
+      const allowClientDiceRolls = data.config.allowClientDiceRolls !== false; // Default to true
+      updateDicePermissionUI(allowClientDiceRolls);
+    }
+    
     // Setup display name control for host
     setupDisplayNameControl(isHost);
     
@@ -420,6 +442,19 @@ function setupSocketListeners() {
 
   socket.onRollResult((data) => {
     displayRollResult(data);
+  });
+
+  socket.onClearDiceResults(() => {
+    console.log('Clear dice results received');
+    const resultsDiv = document.getElementById('dice-results');
+    if (resultsDiv) {
+      resultsDiv.innerHTML = '';
+    }
+  });
+
+  socket.onDicePermissionChanged((data) => {
+    console.log('Dice permission changed:', data.allowClientDiceRolls);
+    updateDicePermissionUI(data.allowClientDiceRolls);
   });
 
   socket.onUserJoined((data) => {
@@ -513,6 +548,14 @@ function showRoomView(isHost = false) {
   // Add host-view class if user is host
   if (isHost) {
     roomView.classList.add('host-view');
+    
+    // Show clear dice button for host
+    const clearDiceBtn = document.getElementById('clear-dice-results-btn');
+    if (clearDiceBtn) clearDiceBtn.style.display = 'block';
+    
+    // Show toggle dice permission button for host
+    const togglePermBtn = document.getElementById('toggle-dice-permission-btn');
+    if (togglePermBtn) togglePermBtn.style.display = 'block';
   } else {
     roomView.classList.remove('host-view');
   }
@@ -564,6 +607,36 @@ function setupRoomKeyInfo()
   }
 }
 
+function updateDicePermissionUI(allowClientDiceRolls) {
+  const isHost = currentUser && currentRoom && currentRoom.host_id === currentUser.id;
+  const toggleBtn = document.getElementById('toggle-dice-permission-btn');
+  const diceButtons = document.getElementById('dice-buttons');
+  
+  // Update toggle button text for host
+  if (isHost && toggleBtn) {
+    if (allowClientDiceRolls) {
+      toggleBtn.textContent = i18n.t('room.disableClientDiceRolls');
+      toggleBtn.classList.add('active');
+    } else {
+      toggleBtn.textContent = i18n.t('room.allowClientDiceRolls');
+      toggleBtn.classList.remove('active');
+    }
+  }
+  
+  // Enable/disable dice buttons for non-host users
+  if (!isHost && diceButtons) {
+    if (allowClientDiceRolls) {
+      diceButtons.classList.remove('disabled');
+      diceButtons.style.pointerEvents = 'auto';
+      diceButtons.style.opacity = '1';
+    } else {
+      diceButtons.classList.add('disabled');
+      diceButtons.style.pointerEvents = 'none';
+      diceButtons.style.opacity = '0.5';
+    }
+  }
+}
+
 function updateParticipants(participants) {
   const list = document.getElementById('participants-list');
   list.innerHTML = '';
@@ -590,16 +663,7 @@ function displayRollResult(data) {
   const resultEl = document.createElement('div');
   resultEl.className = `roll-result ${data.resultType || ''}`;
 
-  let resultText = `${data.username} rolled ${data.diceType}: `;
-
-  if (data.result !== undefined) {
-    resultText += data.result;
-    if (data.resultType) {
-      resultText += ` (${data.resultType.replace('_', ' ')})`;
-    }
-  } else if (data.rolls) {
-    resultText += `[${data.rolls.join(', ')}] = ${data.total}`;
-  }
+  let resultText = `${data.username} ${i18n.t('room.diceRolled')} ${data.diceType}: ${data.result}`;
 
   resultEl.textContent = resultText;
   resultsDiv.prepend(resultEl);
@@ -608,6 +672,74 @@ function displayRollResult(data) {
   while (resultsDiv.children.length > 10) {
     resultsDiv.removeChild(resultsDiv.lastChild);
   }
+
+  // Show dice animation overlay
+  showDiceAnimation(data);
+}
+
+// Dice animation queue
+const diceAnimationQueue = [];
+let isShowingDiceAnimation = false;
+
+function showDiceAnimation(data) {
+  // Check if queue is full (max 4)
+  if (diceAnimationQueue.length >= 4) {
+    return; // Don't add to queue if already 4 waiting
+  }
+  
+  // Add to queue
+  diceAnimationQueue.push(data);
+  
+  // Start processing queue if not already showing animation
+  if (!isShowingDiceAnimation) {
+    processNextDiceAnimation();
+  }
+}
+
+function processNextDiceAnimation() {
+  // Check if queue is empty
+  if (diceAnimationQueue.length === 0) {
+    isShowingDiceAnimation = false;
+    return;
+  }
+  
+  isShowingDiceAnimation = true;
+  const data = diceAnimationQueue.shift(); // Get first item from queue
+  
+  const overlay = document.getElementById('dice-roll-overlay');
+  const resultText = overlay.querySelector('.dice-result-text');
+  
+  if (!overlay || !resultText) {
+    processNextDiceAnimation(); // Try next in queue
+    return;
+  }
+  
+  // Set result text
+  resultText.textContent = `${data.username}: ${data.diceType} = ${data.result}`;
+  
+  // Reset animation by removing classes and forcing reflow
+  overlay.classList.remove('show');
+  overlay.classList.add('hidden');
+  
+  // Force reflow to reset all animations
+  void overlay.offsetHeight;
+  
+  // Show overlay with animation
+  overlay.classList.remove('hidden');
+  // Use setTimeout to ensure class is removed before adding
+  setTimeout(() => {
+    overlay.classList.add('show');
+  }, 10);
+  
+  // Hide after 1 second and process next
+  setTimeout(() => {
+    overlay.classList.remove('show');
+    setTimeout(() => {
+      overlay.classList.add('hidden');
+      // Process next animation in queue
+      processNextDiceAnimation();
+    }, 200); // Wait for fade out animation
+  }, 1000);
 }
 
 function showMessage(message, type = 'info') {

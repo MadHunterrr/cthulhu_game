@@ -6,13 +6,13 @@ const rollDie = (sides) => {
   return Math.floor(Math.random() * sides) + 1;
 };
 
-export const rollD100 = (skillValue = null) => {
-  const roll = rollDie(100);
+export const rollDice = (diceSides, skillValue = null) => {
+  const roll = rollDie(diceSides);
   
-  let resultType = ROLL_RESULT_TYPES.FAILURE;
+  let resultType = null;
 
-  if (skillValue !== null) {
-    // Call of Cthulhu rules
+  // Call of Cthulhu rules for d100 with skill check
+  if (diceSides === 100 && skillValue !== null) {
     if (roll === 1) {
       resultType = ROLL_RESULT_TYPES.CRITICAL_SUCCESS;
     } else if (roll === 100) {
@@ -25,42 +25,9 @@ export const rollD100 = (skillValue = null) => {
   }
 
   return {
-    diceType: DICE_TYPES.D100,
+    diceType: `d${diceSides}`,
     result: roll,
-    resultType,
-    skillValue
-  };
-};
-
-export const rollDice = (diceType, count = 1) => {
-  const diceMap = {
-    [DICE_TYPES.D100]: 100,
-    [DICE_TYPES.D20]: 20,
-    [DICE_TYPES.D10]: 10,
-    [DICE_TYPES.D8]: 8,
-    [DICE_TYPES.D6]: 6,
-    [DICE_TYPES.D4]: 4
-  };
-
-  const sides = diceMap[diceType];
-  if (!sides) {
-    throw new Error(`Invalid dice type: ${diceType}`);
-  }
-
-  const rolls = [];
-  let total = 0;
-
-  for (let i = 0; i < count; i++) {
-    const roll = rollDie(sides);
-    rolls.push(roll);
-    total += roll;
-  }
-
-  return {
-    diceType,
-    count,
-    rolls,
-    total
+    resultType
   };
 };
 

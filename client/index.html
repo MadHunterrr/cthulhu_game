@@ -163,6 +163,14 @@
             </div>
           </div>
 
+          <!-- Dice Roll Animation Overlay -->
+          <div id="dice-roll-overlay" class="dice-roll-overlay hidden">
+            <div class="dice-animation">
+              <div class="dice-icon">🎲</div>
+              <div class="dice-result-text"></div>
+            </div>
+          </div>
+
           <!-- Sidebar -->
           <div class="sidebar">
             <!-- Participants -->
@@ -175,13 +183,13 @@
             <div class="panel">
               <h3 data-i18n="room.diceRollerTitle">Dice Roller</h3>
               <div class="dice-controls">
+                <button id="toggle-dice-permission-btn" style="display: none;" class="toggle-permission-btn" data-i18n="room.allowClientDiceRolls">Allow Client Dice Rolls</button>
                 <div id="dice-buttons" class="dice-buttons">
                   <!-- Dice buttons will be generated here -->
                 </div>
-                <input type="number" id="skill-value" data-i18n-placeholder="room.skillPlaceholder" placeholder="Skill %" min="1" max="100" />
-                <button id="roll-btn" data-i18n="room.rollButton">Roll</button>
               </div>
               <div id="dice-results"></div>
+              <button id="clear-dice-results-btn" style="display: none;" data-i18n="room.clearDiceResults">Clear Results</button>
             </div>
           </div>
         </div>

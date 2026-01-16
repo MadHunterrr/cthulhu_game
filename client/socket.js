@@ -94,6 +94,16 @@ class SocketClient {
     });
   }
 
+  clearDiceResults(roomId) {
+    if (!this.socket) return;
+    this.socket.emit('dice:clear', { roomId });
+  }
+
+  toggleDicePermission(roomId) {
+    if (!this.socket) return;
+    this.socket.emit('dice:togglePermission', { roomId });
+  }
+
   // Scene management
   changeScene(roomId, sceneId, subsceneId) {
     if (!this.socket) {
@@ -219,6 +229,16 @@ class SocketClient {
   onRollResult(callback) {
     if (!this.socket) return;
     this.socket.on('dice:result', callback);
+  }
+
+  onClearDiceResults(callback) {
+    if (!this.socket) return;
+    this.socket.on('dice:clear', callback);
+  }
+
+  onDicePermissionChanged(callback) {
+    if (!this.socket) return;
+    this.socket.on('dice:permissionChanged', callback);
   }
 
   onUserJoined(callback) {
