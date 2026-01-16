@@ -185,6 +185,58 @@ router.get('/:roomId/characters/my-character', async (req, res) => {
   }
 });
 
+// Create a new character (player or NPC)
+router.post('/:roomId/characters', async (req, res) => {
+  try {
+    const { roomId } = req.params;
+    const { characterData, characterType = 'player' } = req.body;
+
+    // Get room to check if user is host (only host can create NPCs)
+    const room = await roomService.getRoomById(roomId);
+    
+    if (characterType === 'npc' && room.host_id !== req.user.id) {
+      return res.status(HTTP_STATUS.FORBIDDEN).json({
+        error: 'Only the host can create NPCs'
+      });
+    }
+
+    // Verify user is in room
+    const isInRoom = await roomService.isUserInRoom(roomId, req.user.id);
+    if (!isInRoom) {
+      return res.status(HTTP_STATUS.FORBIDDEN).json({
+        error: 'Access denied'
+      });
+    }
+
+    const character = await roomService.createCharacter(
+      roomId,
+      req.user.id,
+      characterData,
+      characterType
+    );
+
+    // Broadcast character creation to room
+    try {
+      const io = getIO();
+      io.to(`room:${roomId}`).emit('character:created', {
+        character
+      });
+    } catch (error) {
+      logger.error('Failed to broadcast character creation:', error);
+    }
+
+    res.json({
+      message: 'Character created successfully',
+      character
+    });
+  } catch (error) {
+    logger.error('Create character error:', error);
+    res.status(HTTP_STATUS.INTERNAL_SERVER_ERROR).json({
+      error: 'Failed to create character'
+    });
+  }
+});
+
 // Update authenticated player character
 router.put('/:roomId/characters/:characterId', async (req, res) => {
   try {

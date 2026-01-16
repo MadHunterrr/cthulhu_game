@@ -1563,12 +1563,12 @@ header h1 {
 }
 
 .skills-list {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 10px;
+  column-count: 2;
+  column-gap: 10px;
 }
 
 .skill-item {
+  break-inside: avoid;
   display: flex;
   align-items: center;
   justify-content: space-between;

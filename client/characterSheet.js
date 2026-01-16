@@ -465,6 +465,10 @@ class CharacterSheet {
 
   renderSkills(skills = {}, canEdit) {
     const skillEntries = Object.entries(skills);
+    
+    // Sort skills alphabetically by skill name
+    skillEntries.sort((a, b) => a[0].localeCompare(b[0]));
+    
     return skillEntries.map(([skillName, skillData]) => {
       // Handle array skills (like artCraft, fighting, firearms, etc.)
       if (Array.isArray(skillData)) {
