@@ -182,8 +182,8 @@ export const ua = {
     mentalScars: "Психічні травми",
 
     possessions: "Майно та спорядження",
-    spendingLevel: "У кишені",
-    cash: "Заощадження",
+    spendingLevel: "Заощадження",
+    cash: "У кишені",
     gearEquipment: "Спорядження та обладнання",
     item: "Предмет",
     quantity: "К-сть",
