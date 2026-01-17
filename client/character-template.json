@@ -74,66 +74,65 @@
     "damageBonus": "0"
   },
   "skills": {
-    "accounting": { "value": 5, "half": 2, "fifth": 1, "checked": false },
-    "anthropology": { "value": 1, "half": 0, "fifth": 0, "checked": false },
-    "appraise": { "value": 5, "half": 2, "fifth": 1, "checked": false },
-    "archaeology": { "value": 1, "half": 0, "fifth": 0, "checked": false },
-    "artCraft": [
+    "Бухгалтерія": { "value": 5, "half": 2, "fifth": 1, "checked": false },
+    "Антропологія": { "value": 1, "half": 0, "fifth": 0, "checked": false },
+    "Оцінка майна": { "value": 5, "half": 2, "fifth": 1, "checked": false },
+    "Археологія": { "value": 1, "half": 0, "fifth": 0, "checked": false },
+    "Мистецтво/Ремесло": [
       { "specialty": "", "value": 5, "half": 2, "fifth": 1, "checked": false }
     ],
-    "charm": { "value": 15, "half": 7, "fifth": 3, "checked": false },
-    "climb": { "value": 20, "half": 10, "fifth": 4, "checked": false },
-    "creditRating": { "value": 0, "half": 0, "fifth": 0, "checked": false },
-    "cthulhuMythos": { "value": 0, "half": 0, "fifth": 0, "checked": false },
-    "disguise": { "value": 5, "half": 2, "fifth": 1, "checked": false },
-    "dodge": { "value": 0, "half": 0, "fifth": 0, "checked": false },
-    "driveAuto": { "value": 20, "half": 10, "fifth": 4, "checked": false },
-    "electricalRepair": { "value": 10, "half": 5, "fifth": 2, "checked": false },
-    "fastTalk": { "value": 5, "half": 2, "fifth": 1, "checked": false },
-    "fighting": [
+    "Шарм": { "value": 15, "half": 7, "fifth": 3, "checked": false },
+    "Лазіння": { "value": 20, "half": 10, "fifth": 4, "checked": false },
+    "Достаток": { "value": 0, "half": 0, "fifth": 0, "checked": false },
+    "Міти Ктулху": { "value": 0, "half": 0, "fifth": 0, "checked": false },
+    "Маскування": { "value": 5, "half": 2, "fifth": 1, "checked": false },
+    "Ухиляння": { "value": 0, "half": 0, "fifth": 0, "checked": false },
+    "Водіння": { "value": 20, "half": 10, "fifth": 4, "checked": false },
+    "Ремонт(електрика)": { "value": 10, "half": 5, "fifth": 2, "checked": false },
+    "Обман": { "value": 5, "half": 2, "fifth": 1, "checked": false },
+    "Бій": [
       { "specialty": "Brawl", "value": 25, "half": 12, "fifth": 5, "checked": false }
     ],
-    "firearms": [
-      { "specialty": "Handgun", "value": 20, "half": 10, "fifth": 4, "checked": false },
-      { "specialty": "Rifle/Shotgun", "value": 25, "half": 12, "fifth": 5, "checked": false }
+    "Стрільба": [
+      { "specialty": "Пістолет", "value": 20, "half": 10, "fifth": 4, "checked": false },
+      { "specialty": "Гвинтівка/Дробовик", "value": 25, "half": 12, "fifth": 5, "checked": false }
     ],
-    "firstAid": { "value": 30, "half": 15, "fifth": 6, "checked": false },
-    "history": { "value": 5, "half": 2, "fifth": 1, "checked": false },
-    "intimidate": { "value": 15, "half": 7, "fifth": 3, "checked": false },
-    "jump": { "value": 20, "half": 10, "fifth": 4, "checked": false },
-    "languageOwn": { "value": 0, "half": 0, "fifth": 0, "checked": false },
-    "languageOther": [
+    "Перша допомога": { "value": 30, "half": 15, "fifth": 6, "checked": false },
+    "Історія": { "value": 5, "half": 2, "fifth": 1, "checked": false },
+    "Залякування": { "value": 15, "half": 7, "fifth": 3, "checked": false },
+    "Стрибок": { "value": 20, "half": 10, "fifth": 4, "checked": false },
+    "Мова(рідна)(ОСВ)": { "value": 0, "half": 0, "fifth": 0, "checked": false },
+    "Мова(іноземна)": [
       { "language": "", "value": 1, "half": 0, "fifth": 0, "checked": false }
     ],
-    "law": { "value": 5, "half": 2, "fifth": 1, "checked": false },
-    "libraryUse": { "value": 20, "half": 10, "fifth": 4, "checked": false },
-    "listen": { "value": 20, "half": 10, "fifth": 4, "checked": false },
-    "locksmith": { "value": 1, "half": 0, "fifth": 0, "checked": false },
-    "mechanicalRepair": { "value": 10, "half": 5, "fifth": 2, "checked": false },
-    "medicine": { "value": 1, "half": 0, "fifth": 0, "checked": false },
-    "naturalWorld": { "value": 10, "half": 5, "fifth": 2, "checked": false },
-    "navigate": { "value": 10, "half": 5, "fifth": 2, "checked": false },
-    "occult": { "value": 5, "half": 2, "fifth": 1, "checked": false },
-    "operateHeavyMachinery": { "value": 1, "half": 0, "fifth": 0, "checked": false },
-    "persuade": { "value": 10, "half": 5, "fifth": 2, "checked": false },
-    "pilot": [
+    "Правознавство": { "value": 5, "half": 2, "fifth": 1, "checked": false },
+    "Користування бібліотекою": { "value": 20, "half": 10, "fifth": 4, "checked": false },
+    "Слух": { "value": 20, "half": 10, "fifth": 4, "checked": false },
+    "Слюсарство": { "value": 1, "half": 0, "fifth": 0, "checked": false },
+    "Ремонт(механіка)": { "value": 10, "half": 5, "fifth": 2, "checked": false },
+    "Медицина": { "value": 1, "half": 0, "fifth": 0, "checked": false },
+    "Природознавство": { "value": 10, "half": 5, "fifth": 2, "checked": false },
+    "Орієнтування на місцевості": { "value": 10, "half": 5, "fifth": 2, "checked": false },
+    "Окультизм": { "value": 5, "half": 2, "fifth": 1, "checked": false },
+    "Переконливість": { "value": 10, "half": 5, "fifth": 2, "checked": false },
+    "Пілотування": [
       { "specialty": "", "value": 1, "half": 0, "fifth": 0, "checked": false }
     ],
-    "psychology": { "value": 10, "half": 5, "fifth": 2, "checked": false },
-    "psychoanalysis": { "value": 1, "half": 0, "fifth": 0, "checked": false },
-    "ride": { "value": 5, "half": 2, "fifth": 1, "checked": false },
-    "science": [
+    "Психологія": { "value": 10, "half": 5, "fifth": 2, "checked": false },
+    "Психоаналіз": { "value": 1, "half": 0, "fifth": 0, "checked": false },
+    "Верхова їзда": { "value": 5, "half": 2, "fifth": 1, "checked": false },
+    "Наука": [
       { "specialty": "", "value": 1, "half": 0, "fifth": 0, "checked": false }
     ],
-    "sleightOfHand": { "value": 10, "half": 5, "fifth": 2, "checked": false },
-    "spotHidden": { "value": 25, "half": 12, "fifth": 5, "checked": false },
-    "stealth": { "value": 20, "half": 10, "fifth": 4, "checked": false },
-    "survival": [
+    "Вправність рук": { "value": 10, "half": 5, "fifth": 2, "checked": false },
+    "Пошук прихованого": { "value": 25, "half": 12, "fifth": 5, "checked": false },
+    "Непомітність": { "value": 20, "half": 10, "fifth": 4, "checked": false },
+    "Виживання": [
       { "specialty": "", "value": 10, "half": 5, "fifth": 2, "checked": false }
     ],
-    "swim": { "value": 20, "half": 10, "fifth": 4, "checked": false },
-    "throw": { "value": 20, "half": 10, "fifth": 4, "checked": false },
-    "track": { "value": 10, "half": 5, "fifth": 2, "checked": false }
+    "Плавання": { "value": 20, "half": 10, "fifth": 4, "checked": false },
+    "Кидання": { "value": 20, "half": 10, "fifth": 4, "checked": false },
+    "Вистежування": { "value": 10, "half": 5, "fifth": 2, "checked": false }
   },
   "combat": {
     "weapons": [

@@ -715,17 +715,15 @@ class CharacterSheet {
     `;
   }
 
-  renderPhobias(phobias = [], canEdit) {
-    const phobiasHtml = phobias.map((phobia, index) => `
-      <div class="phobia-item">
-        <input type="text" data-phobia="text" data-index="${index}" value="${phobia || ''}" placeholder="${i18n.t('room.phobiaPlaceholder')}" ${canEdit ? '' : 'readonly'} />
-        ${canEdit ? `<button class="remove-phobia-btn" data-index="${index}">−</button>` : ''}
-      </div>
-    `).join('');
-    
+  renderPhobias(phobias = '', canEdit) {
+    // Handle phobias as a string (textarea)
     return `
-      ${phobias.length === 0 ? '<p class="empty-message">' + i18n.t('room.noPhobiasRecorded') + '</p>' : phobiasHtml}
-      ${canEdit ? '<button class="add-phobia-btn primary-btn">+ ' + i18n.t('room.addPhobia') + '</button>' : ''}
+      <textarea 
+        data-phobia="text" 
+        placeholder="${i18n.t('room.phobiaPlaceholder')}" 
+        rows="4"
+        ${canEdit ? '' : 'readonly'}
+      >${phobias || ''}</textarea>
     `;
   }
 
@@ -996,21 +994,6 @@ class CharacterSheet {
         this.removeEncounter(characterId, index);
       };
     });
-
-    // Add phobia button
-    const addPhobiaBtn = document.querySelector('.add-phobia-btn');
-    if (addPhobiaBtn) {
-      addPhobiaBtn.onclick = () => this.addPhobia(characterId);
-    }
-
-    // Remove phobia buttons
-    const removePhobiaBtns = document.querySelectorAll('.remove-phobia-btn');
-    removePhobiaBtns.forEach(btn => {
-      btn.onclick = (e) => {
-        const index = parseInt(e.target.dataset.index);
-        this.removePhobia(characterId, index);
-      };
-    });
   }
 
   addSkillToArray(characterId, skillName) {
@@ -1159,24 +1142,6 @@ class CharacterSheet {
     if (!character || !character.character_data || !character.character_data.encounters) return;
 
     character.character_data.encounters.splice(index, 1);
-    this.renderCharacterSheet(characterId);
-  }
-
-  addPhobia(characterId) {
-    const character = Array.from(this.characters.values()).find(c => c.id === characterId);
-    if (!character || !character.character_data) return;
-
-    if (!character.character_data.phobiasManias) character.character_data.phobiasManias = [];
-
-    character.character_data.phobiasManias.push('');
-    this.renderCharacterSheet(characterId);
-  }
-
-  removePhobia(characterId, index) {
-    const character = Array.from(this.characters.values()).find(c => c.id === characterId);
-    if (!character || !character.character_data || !character.character_data.phobiasManias) return;
-
-    character.character_data.phobiasManias.splice(index, 1);
     this.renderCharacterSheet(characterId);
   }
 
@@ -1507,15 +1472,11 @@ class CharacterSheet {
     });
     character.character_data.encounters = encounters;
 
-    // Update phobias/manias
-    if (!character.character_data.phobiasManias) character.character_data.phobiasManias = [];
-    const phobiaItems = container.querySelectorAll('.phobia-item input[data-phobia="text"]');
-    const phobias = [];
-    phobiaItems.forEach(input => {
-      const value = input.value?.trim();
-      if (value) phobias.push(value);
-    });
-    character.character_data.phobiasManias = phobias;
+    // Update phobias/manias (now a string, not array)
+    const phobiaTextarea = container.querySelector('textarea[data-phobia="text"]');
+    if (phobiaTextarea !== null) {
+      character.character_data.phobiasManias = phobiaTextarea.value || '';
+    }
 
     // Update notes
     if (!character.character_data.notes) character.character_data.notes = {};
