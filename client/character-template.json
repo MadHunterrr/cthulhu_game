@@ -91,7 +91,7 @@
     "Ремонт(електрика)": { "value": 10, "half": 5, "fifth": 2, "checked": false },
     "Обман": { "value": 5, "half": 2, "fifth": 1, "checked": false },
     "Бій": [
-      { "specialty": "рукопашний", "value": 25, "half": 12, "fifth": 5, "checked": false }
+      { "specialty": "Рукопашний", "value": 25, "half": 12, "fifth": 5, "checked": false }
     ],
     "Стрільба": [
       { "specialty": "Пістолет", "value": 20, "half": 10, "fifth": 4, "checked": false },
