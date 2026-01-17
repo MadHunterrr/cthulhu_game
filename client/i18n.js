@@ -1,9 +1,11 @@
 import { en } from './locales/en.js';
+import { ua } from './locales/ua.js';
 
 class I18n {
   constructor() {
-    this.locale = 'en';
+    this.locale = 'ua';
     this.translations = {
+      ua,
       en
     };
     this.currentTranslations = this.translations[this.locale];

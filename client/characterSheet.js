@@ -241,13 +241,13 @@ class CharacterSheet {
       this.selectCharacter(response.character.id);
     } catch (error) {
       console.error('Failed to create character:', error);
-      alert('Failed to create character');
+      alert(i18n.t('messages.failedToCreateCharacter'));
     }
   }
 
   async createNewNPC() {
     // Prompt for custom NPC name
-    const npcName = prompt('Enter NPC/Monster name:', '');
+    const npcName = prompt(i18n.t('messages.enterNPCName'), '');
     if (!npcName || !npcName.trim()) {
       return; // User cancelled or entered empty name
     }
@@ -266,7 +266,7 @@ class CharacterSheet {
       this.selectCharacter(response.character.id);
     } catch (error) {
       console.error('Failed to create NPC:', error);
-      alert('Failed to create NPC');
+      alert(i18n.t('messages.failedToCreateNPC'));
     }
   }
 
@@ -304,7 +304,7 @@ class CharacterSheet {
               placeholder="${i18n.t('room.characterName')}" ${!canEdit ? 'readonly' : (!canEditName ? 'readonly' : '')} />
             <div class="character-actions">
               ${canEdit ? '<button class="save-character-btn primary-btn">' + i18n.t('room.saveCharacter') + '</button>' : ''}
-              ${this.isHost ? '<button class="delete-character-btn secondary-btn">Delete Character</button>' : ''}
+              ${this.isHost ? '<button class="delete-character-btn secondary-btn">' + i18n.t('room.deleteCharacter') + '</button>' : ''}
             </div>
             <div class="char-info-grid">
               <div class="char-field">
@@ -320,13 +320,19 @@ class CharacterSheet {
                 <input type="text" data-info="sex" value="${data.investigatorInfo?.sex || ''}" ${canEdit ? '' : 'readonly'} />
               </div>
               <div class="char-field">
-                <label>Residence</label>
+                <label>${i18n.t('room.residence')}</label>
                 <input type="text" data-info="residence" value="${data.investigatorInfo?.residence || ''}" ${canEdit ? '' : 'readonly'} />
               </div>
               <div class="char-field">
                 <label>${i18n.t('room.birthplace')}</label>
                 <input type="text" data-info="birthplace" value="${data.investigatorInfo?.birthplace || ''}" ${canEdit ? '' : 'readonly'} />
               </div>
+              ${this.isHost ? `
+              <div class="char-field">
+                <label>${i18n.t('room.status')}</label>
+                <input type="text" data-info="status" value="${data.investigatorInfo?.status || 'alive'}" />
+              </div>
+              ` : ''}
             </div>
           </div>
         </div>
@@ -528,7 +534,7 @@ class CharacterSheet {
               </div>
               <label>${skillName}:</label>
               <input type="text" class="skill-specialty" data-skill="${skillName}" data-index="${index}" data-field="specialty" 
-                value="${specialty}" placeholder="Specialty name" ${canEdit ? '' : 'readonly'} />
+                value="${specialty}" placeholder="${i18n.t('room.specialtyName')}" ${canEdit ? '' : 'readonly'} />
               <div class="skill-values">
                 <input type="number" data-skill="${skillName}" data-index="${index}" data-field="value" 
                   value="${skill.value || 0}" ${canEdit ? '' : 'readonly'} />
@@ -544,7 +550,7 @@ class CharacterSheet {
         return `
           <div class="skill-array-group">
             ${skillsHtml}
-            ${canEdit ? `<button class="add-skill-btn" data-skill="${skillName}">+ Add ${skillName}</button>` : ''}
+            ${canEdit ? `<button class="add-skill-btn" data-skill="${skillName}">+ ${i18n.t('room.addSkill')} ${skillName}</button>` : ''}
           </div>
         `;
       }
@@ -587,23 +593,23 @@ class CharacterSheet {
         </div>
         ${weapons.map((weapon, index) => `
           <div class="weapon-item">
-            <input type="text" data-combat="weapon-name" data-index="${index}" value="${weapon.name || ''}" placeholder="Weapon" ${canEdit ? '' : 'readonly'} />
-            <input type="text" data-combat="weapon-skill" data-index="${index}" value="${weapon.skill || ''}" placeholder="Skill" ${canEdit ? '' : 'readonly'} />
-            <input type="text" data-combat="weapon-damage" data-index="${index}" value="${weapon.damage || ''}" placeholder="Damage" ${canEdit ? '' : 'readonly'} />
-            <input type="text" data-combat="weapon-range" data-index="${index}" value="${weapon.range || ''}" placeholder="Range" ${canEdit ? '' : 'readonly'} />
-            <input type="number" data-combat="weapon-attacks" data-index="${index}" value="${weapon.attacks || 1}" placeholder="Attacks" ${canEdit ? '' : 'readonly'} />
-            <input type="text" data-combat="weapon-ammo" data-index="${index}" value="${weapon.ammo || ''}" placeholder="Ammo" ${canEdit ? '' : 'readonly'} />
-            <input type="text" data-combat="weapon-malfunction" data-index="${index}" value="${weapon.malfunction || ''}" placeholder="Malfunction" ${canEdit ? '' : 'readonly'} />
+            <input type="text" data-combat="weapon-name" data-index="${index}" value="${weapon.name || ''}" placeholder="${i18n.t('room.weaponPlaceholder')}" ${canEdit ? '' : 'readonly'} />
+            <input type="text" data-combat="weapon-skill" data-index="${index}" value="${weapon.skill || ''}" placeholder="${i18n.t('room.skillPlaceholder')}" ${canEdit ? '' : 'readonly'} />
+            <input type="text" data-combat="weapon-damage" data-index="${index}" value="${weapon.damage || ''}" placeholder="${i18n.t('room.damagePlaceholder')}" ${canEdit ? '' : 'readonly'} />
+            <input type="text" data-combat="weapon-range" data-index="${index}" value="${weapon.range || ''}" placeholder="${i18n.t('room.rangePlaceholder')}" ${canEdit ? '' : 'readonly'} />
+            <input type="number" data-combat="weapon-attacks" data-index="${index}" value="${weapon.attacks || 1}" placeholder="${i18n.t('room.attacksPlaceholder')}" ${canEdit ? '' : 'readonly'} />
+            <input type="text" data-combat="weapon-ammo" data-index="${index}" value="${weapon.ammo || ''}" placeholder="${i18n.t('room.ammoPlaceholder')}" ${canEdit ? '' : 'readonly'} />
+            <input type="text" data-combat="weapon-malfunction" data-index="${index}" value="${weapon.malfunction || ''}" placeholder="${i18n.t('room.malfunctionPlaceholder')}" ${canEdit ? '' : 'readonly'} />
             ${canEdit ? `<button class="remove-weapon-btn" data-index="${index}">−</button>` : ''}
           </div>
         `).join('')}
-        ${canEdit ? '<button class="add-weapon-btn primary-btn">+ Add Weapon</button>' : ''}
+        ${canEdit ? '<button class="add-weapon-btn primary-btn">' + i18n.t('room.addWeapon') + '</button>' : ''}
       </div>
       <div class="combat-armor">
         <label>${i18n.t('room.armorRating')}:</label>
         <input type="number" data-combat="armor-rating" value="${combat.armorRating || 0}" ${canEdit ? '' : 'readonly'} />
         <label>${i18n.t('room.armorDescription')}:</label>
-        <input type="text" data-combat="armor-desc" value="${combat.armorDescription || 'None'}" ${canEdit ? '' : 'readonly'} />
+        <input type="text" data-combat="armor-desc" value="${combat.armorDescription || i18n.t('messages.armorNone')}" ${canEdit ? '' : 'readonly'} />
       </div>
     `;
   }
@@ -718,12 +724,14 @@ class CharacterSheet {
   renderPhobias(phobias = '', canEdit) {
     // Handle phobias as a string (textarea)
     return `
-      <textarea 
-        data-phobia="text" 
-        placeholder="${i18n.t('room.phobiaPlaceholder')}" 
-        rows="4"
-        ${canEdit ? '' : 'readonly'}
-      >${phobias || ''}</textarea>
+      <div class="backstory-field">
+        <textarea 
+          data-phobia="text" 
+          placeholder="${i18n.t('room.phobiaPlaceholder')}" 
+          rows="4"
+          ${canEdit ? '' : 'readonly'}
+        >${phobias || ''}</textarea>
+      </div>
     `;
   }
 
@@ -1022,7 +1030,7 @@ class CharacterSheet {
 
     const skills = character.character_data.skills;
     if (!Array.isArray(skills[skillName]) || skills[skillName].length <= 1) {
-      alert('Cannot remove the last skill in this category');
+      alert(i18n.t('messages.cannotRemoveLastSkill'));
       return;
     }
 
@@ -1058,7 +1066,7 @@ class CharacterSheet {
 
     const weapons = character.character_data.combat.weapons;
     if (!Array.isArray(weapons) || weapons.length <= 1) {
-      alert('Cannot remove the last weapon');
+      alert(i18n.t('messages.cannotRemoveLastWeapon'));
       return;
     }
 
@@ -1182,8 +1190,8 @@ class CharacterSheet {
     const character = Array.from(this.characters.values()).find(c => c.id === characterId);
     if (!character) return;
 
-    const characterName = character.character_data?.investigatorInfo?.name || 'Unnamed Character';
-    if (!confirm(`Are you sure you want to delete ${characterName}? This action cannot be undone.`)) {
+    const characterName = character.character_data?.investigatorInfo?.name || i18n.t('room.unnamedCharacter');
+    if (!confirm(i18n.t('messages.confirmDeleteCharacter').replace('{name}', characterName))) {
       return;
     }
 
@@ -1196,7 +1204,7 @@ class CharacterSheet {
       // Clear selection if deleted character was selected
       if (this.selectedCharacterId === characterId) {
         this.selectedCharacterId = null;
-        document.getElementById('character-sheet-container').innerHTML = '<p class="placeholder">Select a character to view their card</p>';
+        document.getElementById('character-sheet-container').innerHTML = '<p class="placeholder">' + i18n.t('room.selectCharacter') + '</p>';
       }
       
       this.renderCharacterList();
@@ -1210,7 +1218,7 @@ class CharacterSheet {
       // Server will broadcast character:deleted event to all users
     } catch (error) {
       console.error('Failed to delete character:', error);
-      alert('Failed to delete character');
+      alert(i18n.t('messages.failedToDeleteCharacter'));
     }
   }
 
@@ -1242,13 +1250,15 @@ class CharacterSheet {
       character.character_data.investigatorInfo.name = this.currentUser ? this.currentUser.username : this.displayName;
     }
     
-    const infoInputs = container.querySelectorAll('.char-info-grid input');
+    const infoInputs = container.querySelectorAll('.char-info-grid input[data-info]');
     infoInputs.forEach(input => {
-      const label = input.previousElementSibling?.textContent;
-      if (label?.includes('Occupation')) character.character_data.investigatorInfo.occupation = input.value;
-      if (label?.includes('Age')) character.character_data.investigatorInfo.age = parseInt(input.value) || 0;
-      if (label?.includes('Sex')) character.character_data.investigatorInfo.sex = input.value;
-      if (label?.includes('Birthplace')) character.character_data.investigatorInfo.birthplace = input.value;
+      const field = input.dataset.info;
+      if (field === 'occupation') character.character_data.investigatorInfo.occupation = input.value;
+      if (field === 'age') character.character_data.investigatorInfo.age = parseInt(input.value) || 0;
+      if (field === 'sex') character.character_data.investigatorInfo.sex = input.value;
+      if (field === 'residence') character.character_data.investigatorInfo.residence = input.value;
+      if (field === 'birthplace') character.character_data.investigatorInfo.birthplace = input.value;
+      if (field === 'status') character.character_data.investigatorInfo.status = input.value;
     });
 
     // Update characteristics

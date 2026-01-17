@@ -7,7 +7,7 @@
     "residence": "",
     "birthplace": "",
     "portrait": "",
-    "status":"alive"
+    "status":"живий"
   },
   "characteristics": {
     "strength": {
@@ -137,17 +137,17 @@
   "combat": {
     "weapons": [
       {
-        "name": "Unarmed",
-        "skill": "Fighting (Brawl)",
-        "damage": "1D3 + DB",
-        "range": "Touch",
+        "name": "Рукопашний",
+        "skill": "Бій (Рукопашний)",
+        "damage": "1К3 + БП",
+        "range": "-",
         "attacks": 1,
         "ammo": "-",
         "malfunction": "-"
       }
     ],
     "armorRating": 0,
-    "armorDescription": "None"
+    "armorDescription": "Відсутня"
   },
   "backstory": {
     "personalDescription": {

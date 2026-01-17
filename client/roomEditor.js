@@ -992,7 +992,7 @@ class RoomEditor {
     const currentSubscene = currentScene.subScenes.find(ss => ss.id === this.currentSubsceneId);
     if (!currentSubscene) return;
     
-    if (!confirm('Remove this image?')) return;
+    if (!confirm(i18n.t('messages.confirmRemoveImage'))) return;
     
     currentSubscene.resource = '';
     delete currentSubscene.resourceName;
@@ -1004,7 +1004,7 @@ class RoomEditor {
   }
 
   async addScene() {
-    const name = prompt('Enter scene name (e.g., "City", "Mansion"):');
+    const name = prompt(i18n.t('messages.enterSceneName'));
     if (!name) return;
     
     const newScene = {
@@ -1031,7 +1031,7 @@ class RoomEditor {
     const scene = this.roomConfig.scenes.find(s => s.id === sceneId);
     if (!scene) return;
     
-    const newName = prompt('Enter new scene name:', scene.name);
+    const newName = prompt(i18n.t('messages.enterNewSceneName'), scene.name);
     if (!newName || newName.trim() === '') return;
     
     scene.name = newName.trim();
@@ -1041,11 +1041,11 @@ class RoomEditor {
 
   async deleteScene(sceneId) {
     if (this.roomConfig.scenes.length <= 1) {
-      alert('Cannot delete the last scene');
+      alert(i18n.t('messages.cannotDeleteLastScene'));
       return;
     }
     
-    if (!confirm('Delete this scene and all its subscenes?')) return;
+    if (!confirm(i18n.t('messages.confirmDeleteScene'))) return;
     
     this.roomConfig.scenes = this.roomConfig.scenes.filter(s => s.id !== sceneId);
     
@@ -1064,7 +1064,7 @@ class RoomEditor {
     const currentScene = this.roomConfig.scenes.find(s => s.id === this.currentSceneId);
     if (!currentScene) return;
     
-    const name = prompt('Enter subscene name (e.g., "Police Station", "Evidence Room"):');
+    const name = prompt(i18n.t('messages.enterSubsceneName'));
     if (!name) return;
     
     const newSubscene = {
@@ -1089,7 +1089,7 @@ class RoomEditor {
     const subscene = currentScene.subScenes.find(ss => ss.id === subsceneId);
     if (!subscene) return;
     
-    const newName = prompt('Enter new subscene name:', subscene.name);
+    const newName = prompt(i18n.t('messages.enterNewSubsceneName'), subscene.name);
     if (!newName || newName.trim() === '') return;
     
     subscene.name = newName.trim();
@@ -1100,7 +1100,7 @@ class RoomEditor {
   async resetPlayerIcons(subscene) {
     if (!this.isHost) return;
     
-    const confirmed = confirm('Reset all player icons? This will clear old positions and recreate them for all active participants.');
+    const confirmed = confirm(i18n.t('messages.confirmResetIcons'));
     if (!confirmed) return;
     
     console.log('=== RESET ICONS START ===');
@@ -1190,11 +1190,11 @@ class RoomEditor {
     if (!currentScene) return;
     
     if (currentScene.subScenes.length <= 1) {
-      alert('Cannot delete the last subscene');
+      alert(i18n.t('messages.cannotDeleteLastSubscene'));
       return;
     }
     
-    if (!confirm('Delete this subscene?')) return;
+    if (!confirm(i18n.t('messages.confirmDeleteSubscene'))) return;
     
     currentScene.subScenes = currentScene.subScenes.filter(ss => ss.id !== subsceneId);
     
@@ -1289,7 +1289,7 @@ class RoomEditor {
       console.log('Room config saved successfully');
     } catch (error) {
       console.error('Failed to save room config:', error);
-      alert('Failed to save room configuration');
+      alert(i18n.t('messages.failedToSaveConfig'));
     }
   }
 
@@ -1328,7 +1328,7 @@ class RoomEditor {
         btn.classList.add('editor-mode');
       }
       btn.dataset.diceValue = dice;
-      btn.textContent = `d${dice}`;
+      btn.textContent = `${i18n.t('room.dicePrefix')}${dice}`;
       
       // Add remove button in editor mode
       if (this.isEditorMode) {

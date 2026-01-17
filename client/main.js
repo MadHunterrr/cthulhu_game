@@ -342,6 +342,7 @@ function handleRollDice(diceValue) {
     return;
   }
   
+  // Server expects 'd' prefix format
   const diceType = `d${diceValue}`;
 
   socket.rollDice(currentRoom.id, diceType, null);
@@ -663,7 +664,10 @@ function displayRollResult(data) {
   const resultEl = document.createElement('div');
   resultEl.className = `roll-result ${data.resultType || ''}`;
 
-  let resultText = `${data.username} ${i18n.t('room.diceRolled')} ${data.diceType}: ${data.result}`;
+  // Extract dice number and apply localized prefix
+  const diceNumber = data.diceType.replace(/^d/, '');
+  const localizedDiceType = `${i18n.t('room.dicePrefix')}${diceNumber}`;
+  let resultText = `${data.username} ${i18n.t('room.diceRolled')} ${localizedDiceType}: ${data.result}`;
 
   resultEl.textContent = resultText;
   resultsDiv.prepend(resultEl);
@@ -714,8 +718,12 @@ function processNextDiceAnimation() {
     return;
   }
   
+  // Extract dice number and apply localized prefix
+  const diceNumber = data.diceType.replace(/^d/, '');
+  const localizedDiceType = `${i18n.t('room.dicePrefix')}${diceNumber}`;
+  
   // Set result text
-  resultText.textContent = `${data.username}: ${data.diceType} = ${data.result}`;
+  resultText.textContent = `${data.username}: ${localizedDiceType} = ${data.result}`;
   
   // Reset animation by removing classes and forcing reflow
   overlay.classList.remove('show');
