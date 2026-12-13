@@ -13,6 +13,7 @@ import {
   filterRoomForViewer,
   mergePlayerCharacterUpdate
 } from '../services/visibility.service.js';
+import { validateChanges, applyChanges } from '../utils/characterChanges.js';
 
 const router = express.Router();
 
@@ -209,8 +210,15 @@ router.put('/:roomId/characters/:characterId', authenticateUserOrGuest, loadRoom
       return sendError(res, HTTP_STATUS.NOT_FOUND, 'Character not found');
     }
 
-    const { characterData } = req.body;
-    if (!isPlainObject(characterData)) {
+    // Either { changes }: only the fields the user changed, applied to the stored sheet,
+    // or { characterData }: a whole new sheet
+    const { changes, characterData } = req.body;
+    if (changes !== undefined) {
+      const changesError = validateChanges(changes);
+      if (changesError) {
+        return sendError(res, HTTP_STATUS.BAD_REQUEST, changesError);
+      }
+    } else if (!isPlainObject(characterData)) {
       return sendError(res, HTTP_STATUS.BAD_REQUEST, 'Character data must be an object');
     }
 
@@ -223,11 +231,13 @@ router.put('/:roomId/characters/:characterId', authenticateUserOrGuest, loadRoom
       return sendError(res, HTTP_STATUS.FORBIDDEN, 'Access denied');
     }
 
-    const dataToSave = isHost
-      ? characterData
-      : mergePlayerCharacterUpdate(character.character_data, characterData);
-
-    const updatedCharacter = await roomService.updateCharacter(character.id, dataToSave);
+    // Built from the sheet as stored at the moment of saving, not as it was when loaded above
+    const updatedCharacter = await roomService.updateCharacterFromStored(character.id, (stored) => {
+      const incoming = changes !== undefined
+        ? applyChanges(stored.character_data, changes)
+        : characterData;
+      return isHost ? incoming : mergePlayerCharacterUpdate(stored.character_data, incoming);
+    });
 
     await broadcastCharacterSafe(req.room, 'character:updated', updatedCharacter);
 

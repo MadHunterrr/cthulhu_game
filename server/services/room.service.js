@@ -401,18 +401,39 @@ export const createCharacter = async (roomId, userId, characterData, characterTy
   return result.rows[0];
 };
 
-export const updateCharacter = async (characterId, characterData) => {
-  const result = await db.query(
-    'UPDATE characters SET character_data = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2 RETURNING *',
-    [characterData, characterId]
-  );
+// Reads the stored sheet, builds the new one from it and saves it, all in one
+// transaction: a save that arrives meanwhile waits and then builds on this one.
+// buildData(storedCharacterRow) returns the new character_data.
+export const updateCharacterFromStored = async (characterId, buildData) => {
+  const client = await db.getClient();
 
-  if (result.rows.length === 0) {
-    throw new Error('Character not found');
+  try {
+    await client.query('BEGIN');
+
+    const current = await client.query(
+      'SELECT * FROM characters WHERE id = $1 FOR UPDATE',
+      [characterId]
+    );
+    if (current.rows.length === 0) {
+      throw new Error('Character not found');
+    }
+
+    // clock_timestamp(): the time of this write, taken after the lock,
+    // so a later save always gets a later updated_at (clients keep the newest)
+    const result = await client.query(
+      'UPDATE characters SET character_data = $1, updated_at = clock_timestamp() WHERE id = $2 RETURNING *',
+      [buildData(current.rows[0]), characterId]
+    );
+
+    await client.query('COMMIT');
+    logger.info('Character updated:', { characterId });
+    return result.rows[0];
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    client.release();
   }
-
-  logger.info('Character updated:', { characterId });
-  return result.rows[0];
 };
 
 export const deleteCharacter = async (characterId) => {

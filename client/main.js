@@ -195,7 +195,14 @@ async function handleRegister() {
   }
 }
 
+// Leaving the room drops the open character sheet
+function confirmDiscardUnsavedSheet() {
+  return !characterSheet.hasUnsavedChanges() || confirm(i18n.t('room.unsavedChangesLeave'));
+}
+
 function handleLogout() {
+  if (!confirmDiscardUnsavedSheet()) return;
+
   localStorage.removeItem('token');
   localStorage.removeItem('user');
   if (currentRoom) {
@@ -425,6 +432,7 @@ async function handleJoinRoom(roomId) {
 
 function handleLeaveRoom() {
   if (!currentRoom) return;
+  if (!confirmDiscardUnsavedSheet()) return;
 
   socket.leaveRoom(currentRoom.id);
 
@@ -627,20 +635,7 @@ function setupSocketListeners() {
     }
   });
 
-  socket.onCharacterUpdated((data) => {
-    // Update character in real-time when it's updated
-    if (characterSheet && characterSheet.currentRoom) {
-      if (data.character) {
-        characterSheet.characters.set(data.character.id, data.character);
-        roomEditor.setCharacters(characterSheet.characters);
-        characterSheet.renderCharacterList();
-        // If the updated character is currently selected, refresh the view
-        if (characterSheet.selectedCharacterId === data.character.id) {
-          characterSheet.renderCharacterSheet(data.character);
-        }
-      }
-    }
-  });
+  // character:updated is handled by characterSheet (it also updates the map tokens)
 
   socket.onBackgroundUpdate((data) => {
     // Update room background when changed by host

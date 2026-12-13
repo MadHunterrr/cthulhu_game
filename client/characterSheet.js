@@ -4,6 +4,40 @@ import { i18n } from './i18n.js';
 import { socket as socketClient } from './socket.js';
 import { escapeHtml as esc, safeImageUrl } from './utils.js';
 
+const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+function deepEqual(a, b) {
+  if (a === b) return true;
+  if (Array.isArray(a)) {
+    return Array.isArray(b) && a.length === b.length && a.every((item, i) => deepEqual(item, b[i]));
+  }
+  if (isPlainObject(a)) {
+    if (!isPlainObject(b)) return false;
+    const keys = Object.keys(a);
+    return keys.length === Object.keys(b).length &&
+      keys.every(key => Object.prototype.hasOwnProperty.call(b, key) && deepEqual(a[key], b[key]));
+  }
+  return false;
+}
+
+// What changed from base to edited, as [{ path, value }] for the server to apply.
+// Objects are compared key by key; anything else (arrays included) as a whole.
+function diffChanges(base, edited, path = [], changes = []) {
+  if (edited === undefined) return changes;
+  if (isPlainObject(base) && isPlainObject(edited)) {
+    Object.keys(edited).forEach(key => diffChanges(base[key], edited[key], [...path, key], changes));
+  } else if (path.length > 0 && !deepEqual(base, edited)) {
+    changes.push({ path, value: edited });
+  }
+  return changes;
+}
+
+// Saves can be broadcast out of order: compare by the server's write time
+function isOlder(character, than) {
+  if (!character?.updated_at || !than?.updated_at) return false;
+  return Date.parse(character.updated_at) < Date.parse(than.updated_at);
+}
+
 class CharacterSheet {
   constructor() {
     this.currentRoom = null;
@@ -12,6 +46,17 @@ class CharacterSheet {
     this.characters = new Map(); // roomId + userId -> character data
     this.selectedCharacterId = null;
     this.collapsedSections = {}; // Track collapsed state per character: {characterId: {sectionName: true/false}}
+
+    // The sheet on screen, or null:
+    //   characterId
+    //   draft: the data the sheet shows, with the user's "+"/"−"/portrait edits
+    //          (typed values are copied in from the form when needed)
+    //   base: the form's values when the sheet was opened from the saved version;
+    //         a save sends only what differs from it
+    //   updatedAt: updated_at of that saved version
+    //   dirty: the user changed something since; editVersion counts the changes
+    //   saving: a save is in flight; remoteChanged: someone else saved meanwhile
+    this.sheet = null;
   }
 
   // ownCharacterId: for guests, the character their guest token owns
@@ -60,6 +105,25 @@ class CharacterSheet {
       document.getElementById('characters-tab')?.addEventListener('click', () => {
         this.showCharacters();
       });
+
+      // Any typing in an editable sheet is an unsaved change (the container outlives the sheets)
+      const container = document.getElementById('character-sheet-container');
+      const onEdit = (e) => {
+        if (!this.sheet?.base) return; // read-only sheet
+        if (e.target.matches('input, textarea, select') && !e.target.readOnly) {
+          this.markEdited();
+        }
+      };
+      container?.addEventListener('input', onEdit);
+      container?.addEventListener('change', onEdit);
+
+      // Closing or reloading the page would lose them
+      window.addEventListener('beforeunload', (e) => {
+        if (this.hasUnsavedChanges()) {
+          e.preventDefault();
+          e.returnValue = '';
+        }
+      });
     }
 
     // Socket listeners: once per socket (guests get a new socket per join)
@@ -81,34 +145,35 @@ class CharacterSheet {
     });
 
     socketClient.onCharacterUpdated((data) => {
-      if (data.character) {
-        const oldCharacter = this.characters.get(data.character.id);
-        this.characters.set(data.character.id, data.character);
-        
-        // If this character is currently being viewed, re-render it
-        if (this.selectedCharacterId === data.character.id) {
-          this.renderCharacterSheet(data.character.id);
-        }
-        
-        // Update the character list in case name changed
-        this.renderCharacterList();
-        
-        // Update roomEditor with updated character list
-        const roomEditorInstance = window.__roomEditor || this.__roomEditor;
-        if (roomEditorInstance && roomEditorInstance.currentRoom) {
-          roomEditorInstance.setCharacters(this.characters);
-        }
+      const incoming = data.character;
+      if (!incoming) return;
+
+      // Keep the newest version if broadcasts arrive out of order
+      if (isOlder(incoming, this.characters.get(incoming.id))) return;
+      this.characters.set(incoming.id, incoming);
+
+      // Update the character list in case name changed
+      this.renderCharacterList();
+
+      // Update roomEditor with updated character list
+      const roomEditorInstance = window.__roomEditor || this.__roomEditor;
+      if (roomEditorInstance && roomEditorInstance.currentRoom) {
+        roomEditorInstance.setCharacters(this.characters);
       }
+
+      // The open sheet follows, unless that would throw away the user's edits
+      this.refreshOpenSheet(incoming.id);
     });
 
     socketClient.onCharacterDeleted((data) => {
       if (data.characterId) {
         this.characters.delete(data.characterId);
-        
+
         // Clear selection if deleted character was selected
         if (this.selectedCharacterId === data.characterId) {
           this.selectedCharacterId = null;
-          document.getElementById('character-sheet-container').innerHTML = '<p class="placeholder">Select a character to view their card</p>';
+          this.sheet = null;
+          document.getElementById('character-sheet-container').innerHTML = `<p class="placeholder">${esc(i18n.t('room.selectCharacter'))}</p>`;
         }
         
         this.renderCharacterList();
@@ -135,6 +200,11 @@ class CharacterSheet {
       const roomEditorInstance = window.__roomEditor || this.__roomEditor;
       if (roomEditorInstance && roomEditorInstance.currentRoom) {
         roomEditorInstance.setCharacters(this.characters);
+      }
+
+      // After a reconnect the open sheet may have been saved by someone meanwhile
+      if (this.sheet) {
+        this.refreshOpenSheet(this.sheet.characterId);
       }
     } catch (error) {
       console.error('Failed to load characters:', error);
@@ -272,20 +342,122 @@ class CharacterSheet {
   }
 
   selectCharacter(characterId) {
+    // Already open: re-opening would throw away the user's edits
+    if (this.sheet?.characterId === characterId) return;
+
+    if (this.hasUnsavedChanges() && !confirm(i18n.t('room.unsavedChangesConfirm'))) {
+      return;
+    }
+
     this.selectedCharacterId = characterId;
     this.renderCharacterList();
-    this.renderCharacterSheet(characterId);
+    this.openSheet(characterId);
   }
 
-  renderCharacterSheet(characterId) {
-    const container = document.getElementById('character-sheet-container');
-    if (!container) return;
+  hasUnsavedChanges() {
+    return Boolean(this.sheet?.dirty);
+  }
 
-    const character = Array.from(this.characters.values()).find(c => c.id === characterId);
+  canEditCharacter(character) {
+    return this.isHost || this.isOwnCharacter(character);
+  }
+
+  // Shows the saved version of a character; any draft is dropped
+  openSheet(characterId, { keepScroll = false } = {}) {
+    const character = this.characters.get(characterId);
     if (!character) return;
 
-    const canEdit = this.isHost || this.isOwnCharacter(character);
-    const data = character.character_data || {};
+    this.sheet = {
+      characterId,
+      draft: structuredClone(character.character_data || {}),
+      base: null,
+      updatedAt: character.updated_at,
+      dirty: false,
+      editVersion: 0,
+      saving: false,
+      remoteChanged: false
+    };
+    this.renderSheet({ keepScroll });
+
+    // The form normalizes what it shows (numbers, half/fifth, defaults), so later
+    // edits are compared with the untouched form, not with the raw saved data
+    if (this.canEditCharacter(character)) {
+      this.sheet.base = this.collectFormInto(structuredClone(this.sheet.draft));
+      this.sheet.draft = structuredClone(this.sheet.base);
+    }
+  }
+
+  markEdited() {
+    if (!this.sheet) return;
+    this.sheet.dirty = true;
+    this.sheet.editVersion++;
+  }
+
+  // Before "+", "−" or a new portrait: keep what the user typed, then edit the draft
+  editDraft(characterId) {
+    const sheet = this.sheet;
+    if (!sheet || sheet.characterId !== characterId || !sheet.base) return null;
+
+    this.collectFormInto(sheet.draft);
+    this.markEdited();
+    return sheet.draft;
+  }
+
+  // A newer saved version of a character arrived (someone saved it, or we reconnected)
+  refreshOpenSheet(characterId) {
+    const sheet = this.sheet;
+    if (!sheet || sheet.characterId !== characterId || sheet.saving) return;
+
+    const character = this.characters.get(characterId);
+    if (!character || character.updated_at === sheet.updatedAt) return; // already shown
+
+    if (sheet.dirty) {
+      // Keep the user's edits on screen; saving merges them with the other changes
+      sheet.remoteChanged = true;
+      this.showRemoteChangeNotice();
+    } else {
+      this.openSheet(characterId, { keepScroll: true });
+    }
+  }
+
+  renderRemoteChangeNotice() {
+    return `
+      <div class="sheet-remote-notice">
+        <span>${esc(i18n.t('room.remoteChangeNotice'))}</span>
+        <button type="button" class="btn-small discard-draft-btn">${esc(i18n.t('room.discardMyChanges'))}</button>
+      </div>
+    `;
+  }
+
+  showRemoteChangeNotice() {
+    const sheetEl = document.querySelector('#character-sheet-container .character-sheet');
+    if (!sheetEl || sheetEl.querySelector('.sheet-remote-notice')) return;
+
+    sheetEl.insertAdjacentHTML('afterbegin', this.renderRemoteChangeNotice());
+    this.bindRemoteChangeNotice();
+  }
+
+  bindRemoteChangeNotice() {
+    const button = document.querySelector('#character-sheet-container .discard-draft-btn');
+    if (button && this.sheet) {
+      const { characterId } = this.sheet;
+      button.onclick = () => this.openSheet(characterId, { keepScroll: true });
+    }
+  }
+
+  // Draws this.sheet.draft. keepScroll: stay where the user was (re-draws of the same sheet)
+  renderSheet({ keepScroll = true } = {}) {
+    const container = document.getElementById('character-sheet-container');
+    const sheet = this.sheet;
+    if (!container || !sheet) return;
+
+    const character = this.characters.get(sheet.characterId);
+    if (!character) return;
+
+    const characterId = sheet.characterId;
+    const scrollTop = container.scrollTop;
+    const canEdit = this.canEditCharacter(character);
+    const data = sheet.draft;
     const portrait = safeImageUrl(data.investigatorInfo?.portrait);
 
     // Only the host can rename characters: a player's name is their identity in the room
@@ -293,6 +465,7 @@ class CharacterSheet {
 
     container.innerHTML = `
       <div class="character-sheet">
+        ${sheet.remoteChanged ? this.renderRemoteChangeNotice() : ''}
         <div class="character-header">
           <div class="portrait-upload">
             ${portrait
@@ -443,10 +616,13 @@ class CharacterSheet {
     `;
 
     this.setupCollapseListeners();
-    
+
     if (canEdit) {
       this.setupCharacterSheetListeners(characterId);
+      this.bindRemoteChangeNotice();
     }
+
+    container.scrollTop = keepScroll ? scrollTop : 0;
   }
 
   renderCharacteristics(characteristics = {}, canEdit) {
@@ -1009,10 +1185,10 @@ class CharacterSheet {
   }
 
   addSkillToArray(characterId, skillName) {
-    const character = Array.from(this.characters.values()).find(c => c.id === characterId);
-    if (!character || !character.character_data || !character.character_data.skills) return;
+    const data = this.editDraft(characterId);
+    if (!data || !data.skills) return;
 
-    const skills = character.character_data.skills;
+    const skills = data.skills;
     if (!Array.isArray(skills[skillName])) return;
 
     // Add new skill with default values
@@ -1025,29 +1201,30 @@ class CharacterSheet {
     };
 
     skills[skillName].push(newSkill);
-    this.renderCharacterSheet(characterId);
+    this.renderSheet();
   }
 
   removeSkillFromArray(characterId, skillName, index) {
-    const character = Array.from(this.characters.values()).find(c => c.id === characterId);
-    if (!character || !character.character_data || !character.character_data.skills) return;
+    const skills = this.sheet?.characterId === characterId ? this.sheet.draft.skills : null;
+    if (!skills) return;
 
-    const skills = character.character_data.skills;
     if (!Array.isArray(skills[skillName]) || skills[skillName].length <= 1) {
       alert(i18n.t('messages.cannotRemoveLastSkill'));
       return;
     }
 
-    skills[skillName].splice(index, 1);
-    this.renderCharacterSheet(characterId);
+    const data = this.editDraft(characterId);
+    if (!data) return;
+    data.skills[skillName].splice(index, 1);
+    this.renderSheet();
   }
 
   addWeapon(characterId) {
-    const character = Array.from(this.characters.values()).find(c => c.id === characterId);
-    if (!character || !character.character_data) return;
+    const data = this.editDraft(characterId);
+    if (!data) return;
 
-    if (!character.character_data.combat) character.character_data.combat = { weapons: [] };
-    if (!character.character_data.combat.weapons) character.character_data.combat.weapons = [];
+    if (!data.combat) data.combat = { weapons: [] };
+    if (!data.combat.weapons) data.combat.weapons = [];
 
     // Add new empty weapon
     const newWeapon = {
@@ -1060,30 +1237,29 @@ class CharacterSheet {
       malfunction: ''
     };
 
-    character.character_data.combat.weapons.push(newWeapon);
-    this.renderCharacterSheet(characterId);
+    data.combat.weapons.push(newWeapon);
+    this.renderSheet();
   }
 
   removeWeapon(characterId, index) {
-    const character = Array.from(this.characters.values()).find(c => c.id === characterId);
-    if (!character || !character.character_data || !character.character_data.combat) return;
-
-    const weapons = character.character_data.combat.weapons;
+    const weapons = this.sheet?.characterId === characterId ? this.sheet.draft.combat?.weapons : null;
     if (!Array.isArray(weapons) || weapons.length <= 1) {
       alert(i18n.t('messages.cannotRemoveLastWeapon'));
       return;
     }
 
-    weapons.splice(index, 1);
-    this.renderCharacterSheet(characterId);
+    const data = this.editDraft(characterId);
+    if (!data) return;
+    data.combat.weapons.splice(index, 1);
+    this.renderSheet();
   }
 
   addGear(characterId) {
-    const character = Array.from(this.characters.values()).find(c => c.id === characterId);
-    if (!character || !character.character_data) return;
+    const data = this.editDraft(characterId);
+    if (!data) return;
 
-    if (!character.character_data.possessionsEquipment) character.character_data.possessionsEquipment = { gear: [] };
-    if (!character.character_data.possessionsEquipment.gear) character.character_data.possessionsEquipment.gear = [];
+    if (!data.possessionsEquipment) data.possessionsEquipment = { gear: [] };
+    if (!data.possessionsEquipment.gear) data.possessionsEquipment.gear = [];
 
     // Add new empty gear item
     const newGear = {
@@ -1092,26 +1268,23 @@ class CharacterSheet {
       notes: ''
     };
 
-    character.character_data.possessionsEquipment.gear.push(newGear);
-    this.renderCharacterSheet(characterId);
+    data.possessionsEquipment.gear.push(newGear);
+    this.renderSheet();
   }
 
   removeGear(characterId, index) {
-    const character = Array.from(this.characters.values()).find(c => c.id === characterId);
-    if (!character || !character.character_data || !character.character_data.possessionsEquipment) return;
+    const data = this.editDraft(characterId);
+    if (!data || !Array.isArray(data.possessionsEquipment?.gear)) return;
 
-    const gear = character.character_data.possessionsEquipment.gear;
-    if (!Array.isArray(gear)) return;
-
-    gear.splice(index, 1);
-    this.renderCharacterSheet(characterId);
+    data.possessionsEquipment.gear.splice(index, 1);
+    this.renderSheet();
   }
 
   addInvestigator(characterId) {
-    const character = Array.from(this.characters.values()).find(c => c.id === characterId);
-    if (!character || !character.character_data) return;
+    const data = this.editDraft(characterId);
+    if (!data) return;
 
-    if (!character.character_data.fellowInvestigators) character.character_data.fellowInvestigators = [];
+    if (!data.fellowInvestigators) data.fellowInvestigators = [];
 
     const newInvestigator = {
       name: '',
@@ -1119,23 +1292,23 @@ class CharacterSheet {
       notes: ''
     };
 
-    character.character_data.fellowInvestigators.push(newInvestigator);
-    this.renderCharacterSheet(characterId);
+    data.fellowInvestigators.push(newInvestigator);
+    this.renderSheet();
   }
 
   removeInvestigator(characterId, index) {
-    const character = Array.from(this.characters.values()).find(c => c.id === characterId);
-    if (!character || !character.character_data || !character.character_data.fellowInvestigators) return;
+    const data = this.editDraft(characterId);
+    if (!data || !Array.isArray(data.fellowInvestigators)) return;
 
-    character.character_data.fellowInvestigators.splice(index, 1);
-    this.renderCharacterSheet(characterId);
+    data.fellowInvestigators.splice(index, 1);
+    this.renderSheet();
   }
 
   addEncounter(characterId) {
-    const character = Array.from(this.characters.values()).find(c => c.id === characterId);
-    if (!character || !character.character_data) return;
+    const data = this.editDraft(characterId);
+    if (!data) return;
 
-    if (!character.character_data.encounters) character.character_data.encounters = [];
+    if (!data.encounters) data.encounters = [];
 
     const newEncounter = {
       name: '',
@@ -1145,48 +1318,45 @@ class CharacterSheet {
       notes: ''
     };
 
-    character.character_data.encounters.push(newEncounter);
-    this.renderCharacterSheet(characterId);
+    data.encounters.push(newEncounter);
+    this.renderSheet();
   }
 
   removeEncounter(characterId, index) {
-    const character = Array.from(this.characters.values()).find(c => c.id === characterId);
-    if (!character || !character.character_data || !character.character_data.encounters) return;
+    const data = this.editDraft(characterId);
+    if (!data || !Array.isArray(data.encounters)) return;
 
-    character.character_data.encounters.splice(index, 1);
-    this.renderCharacterSheet(characterId);
+    data.encounters.splice(index, 1);
+    this.renderSheet();
   }
 
   async uploadPortrait(characterId) {
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = 'image/*';
-    
+
     input.onchange = async (e) => {
       const file = e.target.files[0];
       if (!file) return;
 
       if (file.size > 5 * 1024 * 1024) {
-        alert('Image must be less than 5MB');
+        alert(i18n.t('messages.fileTooLarge'));
         return;
       }
 
       const reader = new FileReader();
-      reader.onload = async (event) => {
-        try {
-          const character = Array.from(this.characters.values()).find(c => c.id === characterId);
-          if (!character.character_data) character.character_data = {};
-          if (!character.character_data.investigatorInfo) character.character_data.investigatorInfo = {};
-          
-          character.character_data.investigatorInfo.portrait = event.target.result;
-          this.renderCharacterSheet(characterId);
-        } catch (error) {
-          console.error('Failed to upload portrait:', error);
-        }
+      reader.onload = (event) => {
+        // The portrait is saved with the rest of the sheet
+        const data = this.editDraft(characterId);
+        if (!data) return;
+
+        if (!data.investigatorInfo) data.investigatorInfo = {};
+        data.investigatorInfo.portrait = event.target.result;
+        this.renderSheet();
       };
       reader.readAsDataURL(file);
     };
-    
+
     input.click();
   }
 
@@ -1208,7 +1378,8 @@ class CharacterSheet {
       // Clear selection if deleted character was selected
       if (this.selectedCharacterId === characterId) {
         this.selectedCharacterId = null;
-        document.getElementById('character-sheet-container').innerHTML = '<p class="placeholder">' + i18n.t('room.selectCharacter') + '</p>';
+        this.sheet = null;
+        document.getElementById('character-sheet-container').innerHTML = '<p class="placeholder">' + esc(i18n.t('room.selectCharacter')) + '</p>';
       }
       
       this.renderCharacterList();
@@ -1227,16 +1398,88 @@ class CharacterSheet {
   }
 
   async saveCharacter(characterId) {
-    const character = Array.from(this.characters.values()).find(c => c.id === characterId);
-    if (!character) return;
+    const sheet = this.sheet;
+    if (!sheet || sheet.characterId !== characterId || !sheet.base || sheet.saving) return;
 
-    // Collect data from form
+    this.collectFormInto(sheet.draft);
+    const changes = diffChanges(sheet.base, sheet.draft);
+
+    if (changes.length === 0) {
+      // Nothing of ours to save: show the latest saved version
+      this.openSheet(characterId, { keepScroll: true });
+      this.flashSaved();
+      return;
+    }
+
+    const sentDraft = structuredClone(sheet.draft);
+    const sentVersion = sheet.editVersion;
+    sheet.saving = true;
+    this.setSaveButtonBusy(true);
+
+    try {
+      // Only our changes go to the server, which applies them to the latest saved sheet
+      const response = await api.updateCharacterChanges(this.currentRoom.id, characterId, changes);
+      const saved = response.character;
+
+      // A broadcast that arrived during the save may be newer than this response
+      if (saved && !isOlder(saved, this.characters.get(saved.id))) {
+        this.characters.set(saved.id, saved);
+      }
+      this.renderCharacterList();
+      const roomEditorInstance = window.__roomEditor || this.__roomEditor;
+      if (roomEditorInstance && roomEditorInstance.currentRoom) {
+        roomEditorInstance.setCharacters(this.characters);
+      }
+
+      if (this.sheet !== sheet) return; // the user has moved on
+      sheet.saving = false;
+
+      if (sheet.editVersion === sentVersion) {
+        // Show the saved sheet: ours and everyone else's changes
+        this.openSheet(characterId, { keepScroll: true });
+        this.flashSaved();
+      } else {
+        // The user kept editing during the save: those edits stay on screen for the next save
+        sheet.base = sentDraft;
+        sheet.updatedAt = saved?.updated_at ?? sheet.updatedAt;
+        this.setSaveButtonBusy(false);
+      }
+    } catch (error) {
+      console.error('Failed to save character:', error);
+      if (this.sheet === sheet) {
+        sheet.saving = false;
+        this.setSaveButtonBusy(false);
+      }
+      alert(i18n.t('messages.failedToSaveCharacter'));
+    }
+  }
+
+  setSaveButtonBusy(busy) {
+    const button = document.querySelector('#character-sheet-container .save-character-btn');
+    if (!button) return;
+    button.disabled = busy;
+    button.textContent = i18n.t(busy ? 'room.savingCharacter' : 'room.saveCharacter');
+  }
+
+  flashSaved() {
+    const button = document.querySelector('#character-sheet-container .save-character-btn');
+    if (!button) return;
+    button.textContent = i18n.t('room.sheetSaved');
+    setTimeout(() => {
+      if (button.isConnected && !button.disabled) button.textContent = i18n.t('room.saveCharacter');
+    }, 1500);
+  }
+
+  // Copies the form's values into data (the sheet's data object) and returns it.
+  // Fields that aren't on the form are left as they are.
+  collectFormInto(data) {
     const container = document.getElementById('character-sheet-container');
-    
+    // Same shape the old save code used: character.character_data
+    const character = { character_data: data };
+
     // Update basic info
-    if (!character.character_data) character.character_data = { investigatorInfo: {} };
     if (!character.character_data.investigatorInfo) character.character_data.investigatorInfo = {};
-    
+
     // Only the host can rename characters (the server enforces this too)
     if (this.isHost) {
       character.character_data.investigatorInfo.name = container.querySelector('.char-name-input')?.value || '';
@@ -1491,22 +1734,7 @@ class CharacterSheet {
       if (keeperNotes !== undefined) character.character_data.notes.keeperNotes = keeperNotes || '';
     }
 
-    try {
-      // The user's or guest's token tells the server whose character this is
-      const response = await api.updateCharacter(this.currentRoom.id, characterId, character.character_data);
-      const updatedCharacter = response.character;
-      
-      // Update local state
-      if (updatedCharacter) {
-        this.characters.set(updatedCharacter.id, updatedCharacter);
-        this.renderCharacterList();
-      }
-      
-      // The server will broadcast character:updated event to all other users in the room
-    } catch (error) {
-      console.error('Failed to save character:', error);
-      alert('Failed to save character');
-    }
+    return data;
   }
 
   showCharacters() {
@@ -1527,6 +1755,7 @@ class CharacterSheet {
     this.currentRoom = null;
     this.characters.clear();
     this.selectedCharacterId = null;
+    this.sheet = null;
   }
 }
 

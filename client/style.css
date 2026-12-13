@@ -321,6 +321,23 @@ header h1 {
   border-radius: 8px;
 }
 
+.sheet-remote-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  background: #3a2a12;
+  border-left: 3px solid #d4a017;
+  border-radius: 4px;
+  color: #eee;
+}
+
+.sheet-remote-notice .btn-small {
+  flex-shrink: 0;
+}
+
 .rooms-filter {
   display: flex;
   align-items: center;

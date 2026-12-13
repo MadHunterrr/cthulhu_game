@@ -186,6 +186,14 @@ class API {
     });
   }
 
+  // changes: [{ path: ['combat', 'armorRating'], value: 2 }], applied to the latest saved sheet
+  async updateCharacterChanges(roomId, characterId, changes) {
+    return this.request(`/rooms/${roomId}/characters/${characterId}`, {
+      method: 'PUT',
+      body: JSON.stringify({ changes })
+    });
+  }
+
   async deleteCharacter(roomId, characterId) {
     return this.request(`/rooms/${roomId}/characters/${characterId}`, {
       method: 'DELETE'
