@@ -20,10 +20,11 @@ class I18n {
     }
   }
 
-  t(key) {
+  // params fill {placeholders}: t('worlds.confirmDelete', { name: 'Arkham' })
+  t(key, params = null) {
     const keys = key.split('.');
     let value = this.currentTranslations;
-    
+
     for (const k of keys) {
       if (value && typeof value === 'object') {
         value = value[k];
@@ -31,8 +32,13 @@ class I18n {
         return key; // Return key if translation not found
       }
     }
-    
-    return value || key;
+
+    if (!value) return key;
+    if (!params || typeof value !== 'string') return value;
+
+    return value.replace(/\{(\w+)\}/g, (placeholder, name) =>
+      Object.prototype.hasOwnProperty.call(params, name) ? String(params[name]) : placeholder
+    );
   }
 
   updatePageTranslations() {

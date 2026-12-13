@@ -47,15 +47,24 @@ class CharacterSheet {
     return this.ownCharacterId !== null && character.id === this.ownCharacterId;
   }
 
+  // init runs on every room:state (each join and each reconnect), listeners must not pile up
   setupEventListeners() {
-    // Tab switching
-    document.getElementById('scenes-tab')?.addEventListener('click', () => {
-      this.hideCharacters();
-    });
+    // Tab switching: the tabs exist for the app's whole life, bind once
+    if (!this.domListenersBound) {
+      this.domListenersBound = true;
 
-    document.getElementById('characters-tab')?.addEventListener('click', () => {
-      this.showCharacters();
-    });
+      document.getElementById('scenes-tab')?.addEventListener('click', () => {
+        this.hideCharacters();
+      });
+
+      document.getElementById('characters-tab')?.addEventListener('click', () => {
+        this.showCharacters();
+      });
+    }
+
+    // Socket listeners: once per socket (guests get a new socket per join)
+    if (this.listenersSocket === socketClient.socket) return;
+    this.listenersSocket = socketClient.socket;
 
     // Socket event listeners for character updates
     socketClient.onCharacterCreated((data) => {
@@ -1186,7 +1195,7 @@ class CharacterSheet {
     if (!character) return;
 
     const characterName = character.character_data?.investigatorInfo?.name || i18n.t('room.unnamedCharacter');
-    if (!confirm(i18n.t('messages.confirmDeleteCharacter').replace('{name}', characterName))) {
+    if (!confirm(i18n.t('messages.confirmDeleteCharacter', { name: characterName }))) {
       return;
     }
 

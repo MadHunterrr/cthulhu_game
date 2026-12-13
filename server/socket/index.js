@@ -1,10 +1,17 @@
 import { Server } from 'socket.io';
 import { logger } from '../utils/logger.js';
-import { verifyToken, isGuestPayload } from '../utils/tokens.js';
+import { verifyToken, isGuestPayload, TOKEN_INVALID } from '../utils/tokens.js';
 import { SOCKET_EVENTS } from '../utils/constants.js';
 import * as socketHandlers from './handlers.js';
 
 let ioInstance = null;
+
+// err.data reaches the client in its connect_error event
+const tokenError = (message) => {
+  const error = new Error(message);
+  error.data = { code: TOKEN_INVALID };
+  return error;
+};
 
 export const getIO = () => {
   if (!ioInstance) {
@@ -26,7 +33,7 @@ export const initializeSocket = (httpServer) => {
     const token = socket.handshake.auth?.token;
 
     if (!token) {
-      return next(new Error('Authentication token is required'));
+      return next(tokenError('Authentication token is required'));
     }
 
     try {
@@ -50,8 +57,8 @@ export const initializeSocket = (httpServer) => {
 
       next();
     } catch (error) {
-      logger.error('Socket authentication failed:', error);
-      next(new Error('Invalid token'));
+      logger.warn('Socket authentication failed:', error.message);
+      next(tokenError('Invalid token'));
     }
   });
 

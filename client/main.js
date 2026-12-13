@@ -4,7 +4,7 @@ import { i18n } from './i18n.js';
 import { roomEditor } from './roomEditor.js';
 import { characterSheet } from './characterSheet.js';
 import { worldManager } from './worldManager.js';
-import { escapeHtml } from './utils.js';
+import { escapeHtml, isTokenExpired } from './utils.js';
 
 // State
 let currentUser = null;
@@ -13,6 +13,11 @@ let token = null;
 let isAnonymous = false;
 let anonymousNickname = null;
 let guestCharacterId = null;
+let guestTokenKey = null; // localStorage key of the current guest token
+
+// Room list: all of the host's rooms, and the world filter set by "View rooms"
+let myRooms = [];
+let roomFilter = null; // null: all rooms; { worldId, worldName }: one world (worldId null: no world)
 
 // DOM Elements
 const quickJoinSection = document.getElementById('quick-join-section');
@@ -31,13 +36,19 @@ function init() {
   setupQuickJoinListeners();
   setupAuthListeners();
   setupRoomListeners();
+  setupSessionHandlers();
   // Don't call setupSocketListeners here - it will be called after socket connects
 
   // Check for stored token
   const storedToken = localStorage.getItem('token');
   const storedUser = localStorage.getItem('user');
 
-  if (storedToken && storedUser) {
+  if (storedToken && isTokenExpired(storedToken)) {
+    localStorage.removeItem('token');
+    localStorage.removeItem('user');
+    showAuthSection();
+    showMessage(i18n.t('messages.sessionExpired'), 'error');
+  } else if (storedToken && storedUser) {
     token = storedToken;
     currentUser = JSON.parse(storedUser);
     api.setToken(token);
@@ -89,17 +100,18 @@ async function handleQuickJoin() {
   }
 
   // The guest token proves this browser owns the character with this nickname
-  const guestTokenKey = `guestToken:${roomKey}:${nickname}`;
+  const tokenKey = `guestToken:${roomKey}:${nickname}`;
 
   try {
-    const response = await api.joinAsGuest(roomKey, nickname, localStorage.getItem(guestTokenKey));
+    const response = await api.joinAsGuest(roomKey, nickname, localStorage.getItem(tokenKey));
 
     if (!response.room || !response.room.unique_key || !response.guestToken) {
       showMessage(i18n.t('messages.invalidRoomData'), 'error');
       return;
     }
 
-    localStorage.setItem(guestTokenKey, response.guestToken);
+    localStorage.setItem(tokenKey, response.guestToken);
+    guestTokenKey = tokenKey;
     api.setToken(response.guestToken);
 
     isAnonymous = true;
@@ -110,20 +122,13 @@ async function handleQuickJoin() {
     // Show room view first with initial data
     showRoomViewAnonymous();
 
-    // Connect as guest and wait for connection
+    // Listeners go on the new socket before it connects, so room:state is not missed.
+    // The join is sent as soon as the socket connects, and again after every reconnect.
     socket.connectGuest(response.guestToken);
-    
-    // Listen for connection before joining
-    socket.socket.once('connect', () => {
-      console.log('Socket connected, setting up listeners...');
-      // Set up socket listeners now that socket is connected
-      setupSocketListeners();
-      
-      // Now join the room
-      socket.joinRoom(null, roomKey);
-      showMessage(`${i18n.t('messages.joined')} ${response.room.name}`, 'success');
-    });
-    
+    setupSocketListeners();
+    socket.joinRoom(null, roomKey);
+    showMessage(`${i18n.t('messages.joined')} ${response.room.name}`, 'success');
+
   } catch (error) {
     const message = error.code === 'NICKNAME_TAKEN'
       ? i18n.t('messages.nicknameTaken')
@@ -193,13 +198,67 @@ async function handleRegister() {
 function handleLogout() {
   localStorage.removeItem('token');
   localStorage.removeItem('user');
+  if (currentRoom) {
+    socket.leaveRoom(currentRoom.id);
+  }
+  resetToSignedOut();
+}
+
+// Leaves the room (if any), closes the socket, forgets the session and shows the start screen
+function resetToSignedOut() {
+  if (currentRoom) {
+    roomEditor.cleanup();
+    characterSheet.cleanup();
+    currentRoom = null;
+  }
+
+  socket.disconnect();
+  api.setToken(null);
   token = null;
   currentUser = null;
   isAnonymous = false;
   anonymousNickname = null;
-  socket.disconnect();
-  quickJoinSection.classList.remove('hidden');
+  guestCharacterId = null;
+  guestTokenKey = null;
+  myRooms = [];
+  roomFilter = null;
+
+  // Guests' room view hides the header
+  document.querySelector('header').style.display = 'flex';
+  roomView.classList.add('hidden');
+  roomView.classList.remove('host-view');
+  roomSelection.classList.remove('hidden');
   mainSection.classList.add('hidden');
+  authSection.classList.add('hidden');
+  quickJoinSection.classList.remove('hidden');
+}
+
+// The server rejected our token (a user's after 24 hours, a guest's after 30 days)
+function handleSessionExpired() {
+  const wasGuest = isAnonymous;
+
+  if (wasGuest) {
+    if (guestTokenKey) localStorage.removeItem(guestTokenKey);
+  } else {
+    localStorage.removeItem('token');
+    localStorage.removeItem('user');
+  }
+
+  resetToSignedOut();
+  if (!wasGuest) {
+    showAuthSection();
+  }
+  showMessage(i18n.t('messages.sessionExpired'), 'error');
+}
+
+function setupSessionHandlers() {
+  api.onSessionExpired = handleSessionExpired;
+
+  socket.setLifecycleHandlers({
+    onConnectionLost: () => showMessage(i18n.t('messages.connectionLost'), 'error'),
+    onConnectionRestored: () => showMessage(i18n.t('messages.connectionRestored'), 'success'),
+    onAuthError: handleSessionExpired
+  });
 }
 
 // Room listeners
@@ -208,7 +267,32 @@ function setupRoomListeners() {
     worldManager.createWorld();
   });
   document.getElementById('create-room-btn').addEventListener('click', handleCreateRoom);
-  document.getElementById('leave-room-btn').addEventListener('click', handleLeaveRoom);  document.getElementById('delete-room-btn').addEventListener('click', handleDeleteRoom);  document.getElementById('delete-room-btn').addEventListener('click', handleDeleteRoom);
+  document.getElementById('leave-room-btn').addEventListener('click', handleLeaveRoom);
+  document.getElementById('delete-room-btn').addEventListener('click', handleDeleteRoom);
+
+  // "View rooms" on a world filters the room list
+  document.addEventListener('worldSelected', (e) => {
+    const { worldId, worldName } = e.detail;
+    roomFilter = { worldId, worldName };
+
+    // New rooms go to the world being viewed
+    const worldSelect = document.getElementById('room-world-select');
+    if (worldSelect) worldSelect.value = String(worldId);
+
+    renderRooms();
+    document.getElementById('rooms-list').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  });
+
+  // A world was renamed or deleted (deleting a world deletes its rooms)
+  document.addEventListener('worldsChanged', () => {
+    if (mainSection.classList.contains('hidden') || isAnonymous) return;
+    loadRooms();
+  });
+
+  document.getElementById('rooms-filter-clear').addEventListener('click', () => {
+    roomFilter = null;
+    renderRooms();
+  });
   document.getElementById('clear-dice-results-btn').addEventListener('click', () => {
     if (currentRoom) {
       socket.clearDiceResults(currentRoom.id);
@@ -258,26 +342,68 @@ async function handleCreateRoom() {
 async function loadRooms() {
   try {
     const response = await api.getMyRooms();
-    const roomsList = document.getElementById('rooms-list');
-    roomsList.innerHTML = '';
+    myRooms = response.rooms || [];
 
-    response.rooms.forEach(room => {
-      const roomEl = document.createElement('div');
-      roomEl.className = 'room-item';
-      roomEl.innerHTML = `
-        <span>${escapeHtml(room.name)}</span>
-        <button class="join-room-btn" data-room-id="${escapeHtml(room.id)}">Join</button>
-      `;
-      
-      // Add listener directly to avoid memory leaks
-      const joinBtn = roomEl.querySelector('.join-room-btn');
-      joinBtn.onclick = () => handleJoinRoom(room.id);
-      
-      roomsList.appendChild(roomEl);
-    });
+    // The world being viewed may have been renamed or deleted
+    if (roomFilter && roomFilter.worldId !== null) {
+      const world = worldManager.worlds.find(w => w.id === roomFilter.worldId);
+      roomFilter = world ? { worldId: world.id, worldName: world.name } : null;
+    }
+
+    renderRooms();
   } catch (error) {
     showMessage(error.message || i18n.t('messages.failedToLoadRooms'), 'error');
   }
+}
+
+function renderRooms() {
+  const roomsList = document.getElementById('rooms-list');
+  roomsList.innerHTML = '';
+
+  const rooms = roomFilter
+    ? myRooms.filter(room => (room.world_id ?? null) === roomFilter.worldId)
+    : myRooms;
+
+  updateRoomFilterBar();
+
+  if (roomFilter && rooms.length === 0) {
+    const emptyMsg = document.createElement('p');
+    emptyMsg.className = 'empty-message';
+    emptyMsg.textContent = i18n.t('rooms.noRoomsInFilter');
+    roomsList.appendChild(emptyMsg);
+    return;
+  }
+
+  rooms.forEach(room => {
+    const roomEl = document.createElement('div');
+    roomEl.className = 'room-item';
+    roomEl.innerHTML = `
+      <span>${escapeHtml(room.name)}</span>
+      <button class="join-room-btn" data-room-id="${escapeHtml(room.id)}">Join</button>
+    `;
+
+    // Add listener directly to avoid memory leaks
+    const joinBtn = roomEl.querySelector('.join-room-btn');
+    joinBtn.onclick = () => handleJoinRoom(room.id);
+
+    roomsList.appendChild(roomEl);
+  });
+}
+
+function updateRoomFilterBar() {
+  const bar = document.getElementById('rooms-filter');
+  const label = document.getElementById('rooms-filter-label');
+  if (!bar || !label) return;
+
+  if (!roomFilter) {
+    bar.classList.add('hidden');
+    return;
+  }
+
+  label.textContent = roomFilter.worldId === null
+    ? i18n.t('rooms.filteredStandalone')
+    : i18n.t('rooms.filteredByWorld', { name: roomFilter.worldName });
+  bar.classList.remove('hidden');
 }
 
 async function handleJoinRoom(roomId) {
@@ -298,27 +424,20 @@ async function handleJoinRoom(roomId) {
 }
 
 function handleLeaveRoom() {
-  if (currentRoom) {
-    socket.leaveRoom(currentRoom.id);
-    roomEditor.cleanup();
-    characterSheet.cleanup();
-    currentRoom = null;
-    
-    if (isAnonymous) {
-      socket.disconnect();
-      api.setToken(null);
-      isAnonymous = false;
-      anonymousNickname = null;
-      guestCharacterId = null;
-      // Restore header visibility
-      document.querySelector('header').style.display = 'flex';
-      quickJoinSection.classList.remove('hidden');
-      roomView.classList.add('hidden');
-      mainSection.classList.add('hidden');
-    } else {
-      showRoomSelection();
-    }
+  if (!currentRoom) return;
+
+  socket.leaveRoom(currentRoom.id);
+
+  // A guest exists only inside the room: leaving ends the guest session
+  if (isAnonymous) {
+    resetToSignedOut();
+    return;
   }
+
+  roomEditor.cleanup();
+  characterSheet.cleanup();
+  currentRoom = null;
+  showRoomSelection();
 }
 
 async function handleDeleteRoom() {
@@ -336,13 +455,15 @@ async function handleDeleteRoom() {
     // Disconnect from socket
     socket.leaveRoom(currentRoom.id);
     roomEditor.cleanup();
-    
+    characterSheet.cleanup();
+
     showMessage(i18n.t('messages.roomDeleted'), 'success');
-    
+
     currentRoom = null;
-    
-    // Return to room list
+
+    // Return to room list, without the deleted room
     showRoomSelection();
+    loadRooms();
   } catch (error) {
     showMessage(error.message || i18n.t('messages.failedToDeleteRoom'), 'error');
   }

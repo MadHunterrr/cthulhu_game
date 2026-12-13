@@ -1,62 +1,77 @@
-// Socket.io client wrapper
-const SOCKET_URL = 'http://localhost:3000';
+// Socket.io client wrapper.
+// The server serves this client, so the socket connects to the page's own origin.
+
+// Server's code for a missing, invalid or expired token (see server/utils/tokens.js)
+const TOKEN_INVALID = 'TOKEN_INVALID';
 
 class SocketClient {
   constructor() {
     this.socket = null;
     this.connected = false;
+    // The room this client is in: re-joined automatically after a reconnect
+    this.activeRoom = null;
+    // Set once by main.js: { onConnectionLost, onConnectionRestored, onAuthError }
+    this.lifecycleHandlers = {};
   }
 
+  setLifecycleHandlers(handlers) {
+    this.lifecycleHandlers = handlers || {};
+  }
+
+  // token: a registered user's token or a room guest's token
   connect(token) {
-    if (this.socket) {
-      this.socket.disconnect();
-    }
+    this.disconnect();
 
-    this.socket = io(SOCKET_URL, {
-      auth: { token }
-    });
+    const socket = io({ auth: { token } });
+    this.socket = socket;
+    let connectionLost = false;
 
-    this.socket.on('connect', () => {
+    socket.on('connect', () => {
+      if (this.socket !== socket) return;
       this.connected = true;
-      console.log('Socket connected');
+      console.log('Socket connected, socket ID:', socket.id);
+
+      // A new connection is a new server-side socket that is in no room yet
+      if (this.activeRoom) {
+        this.emitJoin();
+      }
+
+      if (connectionLost) {
+        connectionLost = false;
+        this.lifecycleHandlers.onConnectionRestored?.();
+      }
     });
 
-    this.socket.on('disconnect', () => {
+    socket.on('disconnect', (reason) => {
+      if (this.socket !== socket) return;
       this.connected = false;
-      console.log('Socket disconnected');
+      console.log('Socket disconnected:', reason);
+
+      // Our own disconnect() is not a lost connection; outside a room nobody needs to know
+      if (reason !== 'io client disconnect' && this.activeRoom) {
+        connectionLost = true;
+        this.lifecycleHandlers.onConnectionLost?.();
+      }
     });
 
-    this.socket.on('connect_error', (error) => {
-      console.error('Socket connection error:', error);
+    socket.on('connect_error', (error) => {
+      if (this.socket !== socket) return;
+      console.error('Socket connection error:', error.message);
+
+      // The server refused the token: socket.io does not retry, the session is over
+      if (error.data?.code === TOKEN_INVALID) {
+        this.lifecycleHandlers.onAuthError?.();
+      }
     });
   }
 
   // Guests connect with the guest token issued when they joined the room
   connectGuest(guestToken) {
-    if (this.socket) {
-      this.socket.disconnect();
-    }
-
-    this.socket = io(SOCKET_URL, {
-      auth: { token: guestToken }
-    });
-
-    this.socket.on('connect', () => {
-      this.connected = true;
-      console.log('Socket connected as guest, socket ID:', this.socket.id);
-    });
-
-    this.socket.on('disconnect', () => {
-      this.connected = false;
-      console.log('Socket disconnected');
-    });
-
-    this.socket.on('connect_error', (error) => {
-      console.error('Socket connection error:', error);
-    });
+    this.connect(guestToken);
   }
 
   disconnect() {
+    this.activeRoom = null;
     if (this.socket) {
       this.socket.disconnect();
       this.socket = null;
@@ -64,21 +79,27 @@ class SocketClient {
     }
   }
 
-  // Room management
+  // Room management. If the socket is still connecting, the join is sent on connect.
   joinRoom(roomId, roomKey = null) {
     if (!this.socket) {
       console.error('Cannot join room: socket not initialized');
       return;
     }
-    console.log('Joining room:', { roomId, roomKey });
-    if (roomKey) {
-      this.socket.emit('room:join', { roomKey });
-    } else if (roomId) {
-      this.socket.emit('room:join', { roomId });
+    if (!roomKey && !roomId) return;
+
+    this.activeRoom = roomKey ? { roomKey } : { roomId };
+    if (this.socket.connected) {
+      this.emitJoin();
     }
   }
 
+  emitJoin() {
+    console.log('Joining room:', this.activeRoom);
+    this.socket.emit('room:join', this.activeRoom);
+  }
+
   leaveRoom(roomId) {
+    this.activeRoom = null;
     if (!this.socket) return;
     this.socket.emit('room:leave', { roomId });
   }

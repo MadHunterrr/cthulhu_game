@@ -38,8 +38,12 @@ class RoomEditor {
       document.getElementById('upload-background-btn').classList.remove('hidden');
     }
     
-    this.setupEventListeners();
-    
+    // init runs on every room:state (each join and each reconnect), listeners must not pile up
+    if (!this.domListenersBound) {
+      this.domListenersBound = true;
+      this.setupEventListeners();
+    }
+
     // Use provided config or load from API
     if (config) {
       this.roomConfig = config;
@@ -47,11 +51,15 @@ class RoomEditor {
     } else {
       this.loadRoomConfig();
     }
-    
-    // Setup socket listeners after config is loaded
-    this.setupSocketListeners();
+
+    // Setup socket listeners after config is loaded: once per socket (guests get a new one per join)
+    if (this.listenersSocket !== socketClient.socket) {
+      this.listenersSocket = socketClient.socket;
+      this.setupSocketListeners();
+    }
   }
 
+  // The page's buttons exist for the app's whole life: bind them once
   setupEventListeners() {
     const toggleBtn = document.getElementById('toggle-editor-btn');
     const addSceneBtn = document.getElementById('add-scene-btn');
@@ -1404,9 +1412,14 @@ class RoomEditor {
   }
 
   cleanup() {
+    // Leave editor mode, so the next room starts in view mode
+    if (this.isEditorMode) {
+      this.toggleEditorMode();
+    }
     this.isEditorMode = false;
     this.currentRoom = null;
     this.roomConfig = null;
+    this.zoomTarget = null;
     document.getElementById('toggle-editor-btn').classList.add('hidden');
     document.getElementById('delete-room-btn').classList.add('hidden');
     document.getElementById('upload-background-btn').classList.add('hidden');
@@ -1759,6 +1772,8 @@ class RoomEditor {
     this.panX = 0;
     this.panY = 0;
 
+    this.isDragging = false;
+
     const img = transformContainer.querySelector('img');
     if (!img) return;
 
@@ -1767,10 +1782,33 @@ class RoomEditor {
       e.preventDefault();
     });
 
+    // Zoom and drag act on the latest rendered image
+    this.zoomTarget = transformContainer;
+
+    // The display element outlives its contents: bind its listeners only once
+    if (this.zoomBoundDisplay !== display) {
+      this.zoomBoundDisplay = display;
+      this.bindZoomAndDrag(display);
+    }
+
+    // Set initial cursor
+    display.style.cursor = 'grab';
+
+    // Apply initial transform
+    this.applyTransform(transformContainer);
+  }
+
+  // Listeners act on this.zoomTarget, and only while it is on screen
+  // (a placeholder or an empty scene replaces it)
+  bindZoomAndDrag(display) {
+    const activeTarget = () => (this.zoomTarget?.isConnected ? this.zoomTarget : null);
+
     // Wheel event for zoom
     display.addEventListener('wheel', (e) => {
+      const transformContainer = activeTarget();
+      if (!transformContainer) return;
       e.preventDefault();
-      
+
       const zoomSpeed = 0.1;
       const oldZoom = this.zoomLevel;
       
@@ -1795,6 +1833,7 @@ class RoomEditor {
 
     // Mouse events for dragging
     display.addEventListener('mousedown', (e) => {
+      if (!activeTarget()) return;
       if (e.button !== 0) return; // Only left mouse button
       if (e.target.classList.contains('player-icon') || e.target.closest('.player-icon')) return; // Don't drag map when clicking icon
       this.isDragging = true;
@@ -1804,29 +1843,22 @@ class RoomEditor {
     });
 
     display.addEventListener('mousemove', (e) => {
-      if (!this.isDragging) return;
-      
+      const transformContainer = activeTarget();
+      if (!this.isDragging || !transformContainer) return;
+
       this.panX = e.clientX - this.dragStartX;
       this.panY = e.clientY - this.dragStartY;
-      
+
       this.applyTransform(transformContainer);
     });
 
-    display.addEventListener('mouseup', () => {
+    const stopDragging = () => {
       this.isDragging = false;
-      display.style.cursor = 'grab';
-    });
+      if (activeTarget()) display.style.cursor = 'grab';
+    };
 
-    display.addEventListener('mouseleave', () => {
-      this.isDragging = false;
-      display.style.cursor = 'grab';
-    });
-
-    // Set initial cursor
-    display.style.cursor = 'grab';
-    
-    // Apply initial transform
-    this.applyTransform(transformContainer);
+    display.addEventListener('mouseup', stopDragging);
+    display.addEventListener('mouseleave', stopDragging);
   }
 
   applyTransform(transformContainer) {
@@ -2120,8 +2152,12 @@ class RoomEditor {
       // Calculate offset from mouse position to icon's position within the transformed container
       offsetX = e.clientX - iconRect.left;
       offsetY = e.clientY - iconRect.top;
-      
+
       icon.classList.add('dragging');
+
+      // Listen on the document only while dragging, so re-rendered icons leave nothing behind
+      document.addEventListener('mousemove', onMouseMove);
+      document.addEventListener('mouseup', onMouseUp);
     });
 
     const onMouseMove = (e) => {
@@ -2154,6 +2190,9 @@ class RoomEditor {
     };
 
     const onMouseUp = () => {
+      document.removeEventListener('mousemove', onMouseMove);
+      document.removeEventListener('mouseup', onMouseUp);
+
       if (!isDraggingIcon) return;
       isDraggingIcon = false;
       icon.classList.remove('dragging');
@@ -2219,15 +2258,6 @@ class RoomEditor {
         y
       );
     };
-
-    document.addEventListener('mousemove', onMouseMove);
-    document.addEventListener('mouseup', onMouseUp);
-
-    // Clean up listeners when icon is removed
-    icon.addEventListener('remove', () => {
-      document.removeEventListener('mousemove', onMouseMove);
-      document.removeEventListener('mouseup', onMouseUp);
-    });
   }
 
   moveAllIconsToPosition(event, transformContainer, subscene) {

@@ -83,9 +83,11 @@ export class WorldManager {
     this.attachWorldListeners();
   }
 
+  // The list's contents are re-rendered, the element itself is not: listen once
   attachWorldListeners() {
     const worldList = document.getElementById('world-list');
-    if (!worldList) return;
+    if (!worldList || this.listenersAttached) return;
+    this.listenersAttached = true;
 
     worldList.addEventListener('click', async (e) => {
       const button = e.target.closest('button[data-action]');
@@ -131,6 +133,7 @@ export class WorldManager {
     try {
       await api.updateWorld(worldId, newName.trim());
       await this.loadWorlds();
+      document.dispatchEvent(new CustomEvent('worldsChanged'));
     } catch (error) {
       console.error('Failed to rename world:', error);
       alert(i18n.t('worlds.renameError'));
@@ -145,18 +148,25 @@ export class WorldManager {
 
     try {
       await api.deleteWorld(worldId);
+      if (this.currentWorld === worldId) this.currentWorld = null;
       await this.loadWorlds();
+      // The database deleted the world's rooms too
+      document.dispatchEvent(new CustomEvent('worldsChanged'));
     } catch (error) {
       console.error('Failed to delete world:', error);
       alert(i18n.t('worlds.deleteError'));
     }
   }
 
+  // worldId: a world's id, or null for rooms without a world
   async viewWorldRooms(worldId) {
     this.currentWorld = worldId;
-    
-    // Emit event for main.js to filter room list
-    const event = new CustomEvent('worldSelected', { detail: { worldId } });
+    const world = worldId === null ? null : this.worlds.find(w => w.id === worldId);
+
+    // main.js filters the room list
+    const event = new CustomEvent('worldSelected', {
+      detail: { worldId, worldName: world ? world.name : null }
+    });
     document.dispatchEvent(event);
   }
 

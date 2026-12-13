@@ -321,6 +321,19 @@ header h1 {
   border-radius: 8px;
 }
 
+.rooms-filter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+  padding: 8px 12px;
+  background: #1a1a1a;
+  border-left: 3px solid #8b0000;
+  border-radius: 4px;
+  color: #ccc;
+}
+
 .room-key-info {
   margin-top: 30px;
   padding: 15px;

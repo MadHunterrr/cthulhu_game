@@ -1,6 +1,6 @@
 import { HTTP_STATUS } from '../utils/constants.js';
 import { logger } from '../utils/logger.js';
-import { verifyToken, isGuestPayload } from '../utils/tokens.js';
+import { verifyToken, isGuestPayload, TOKEN_INVALID } from '../utils/tokens.js';
 
 const getBearerToken = (req) => {
   const authHeader = req.headers['authorization'];
@@ -20,9 +20,11 @@ const decodeToken = (req, res) => {
   try {
     return verifyToken(token);
   } catch (error) {
-    logger.error('Token verification failed:', error);
-    res.status(HTTP_STATUS.FORBIDDEN).json({
-      error: 'Invalid or expired token'
+    logger.warn('Token verification failed:', error.message);
+    // 401 + code tells the client its session is over and it must sign in again
+    res.status(HTTP_STATUS.UNAUTHORIZED).json({
+      error: 'Invalid or expired token',
+      code: TOKEN_INVALID
     });
     return null;
   }

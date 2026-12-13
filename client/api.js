@@ -1,9 +1,14 @@
-// API configuration
-const API_URL = 'http://localhost:3000/api';
+// API configuration. The server serves this client, so the API is on the page's own origin.
+const API_URL = '/api';
+
+// Server's code for a missing, invalid or expired token (see server/utils/tokens.js)
+const TOKEN_INVALID = 'TOKEN_INVALID';
 
 class API {
   constructor() {
     this.token = null;
+    // Set by main.js: called when the server rejects our token (e.g. it expired)
+    this.onSessionExpired = null;
   }
 
   setToken(token) {
@@ -16,8 +21,9 @@ class API {
       ...options.headers
     };
 
-    if (this.token) {
-      headers['Authorization'] = `Bearer ${this.token}`;
+    const sentToken = this.token;
+    if (sentToken) {
+      headers['Authorization'] = `Bearer ${sentToken}`;
     }
 
     const response = await fetch(`${API_URL}${endpoint}`, {
@@ -25,12 +31,19 @@ class API {
       headers
     });
 
-    const data = await response.json();
+    // Error pages (e.g. a proxy's 502) are not JSON
+    const data = await response.json().catch(() => ({}));
 
     if (!response.ok) {
       const error = new Error(data.error || 'Request failed');
       error.status = response.status;
       error.code = data.code;
+
+      // Only if the token is still the current one: an old request must not end a new session
+      if (response.status === 401 && data.code === TOKEN_INVALID && sentToken && sentToken === this.token) {
+        this.onSessionExpired?.();
+      }
+
       throw error;
     }
 

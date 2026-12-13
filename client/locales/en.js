@@ -44,7 +44,11 @@ export const en = {
     title: "Your Rooms",
     newRoomPlaceholder: "Room name",
     createButton: "Create Room",
-    joinByKeyInfo: "Join by key: Enter nickname and room key on the home page"
+    joinByKeyInfo: "Join by key: Enter nickname and room key on the home page",
+    filteredByWorld: "Rooms in world '{name}'",
+    filteredStandalone: "Rooms without a world",
+    showAll: "Show all",
+    noRoomsInFilter: "No rooms here yet"
   },
 
   // Worlds
@@ -211,6 +215,9 @@ export const en = {
   messages: {
     enterNickname: "Please enter your nickname",
     nicknameTaken: "This nickname is already taken in this room. Choose another one, or rejoin from the browser you used before.",
+    sessionExpired: "Your session has expired. Please sign in again.",
+    connectionLost: "Connection to the server lost. Reconnecting…",
+    connectionRestored: "Connection restored",
     enterRoomKey: "Please enter a room key",
     invalidRoomKey: "Invalid room key format. Must be 8 characters.",
     invalidRoomData: "Invalid room data received",

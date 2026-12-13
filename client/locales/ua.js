@@ -44,7 +44,11 @@ export const ua = {
     title: "Ваші кімнати",
     newRoomPlaceholder: "Назва кімнати",
     createButton: "Створити кімнату",
-    joinByKeyInfo: "Вхід за ключем: введіть нікнейм і ключ кімнати на головній сторінці"
+    joinByKeyInfo: "Вхід за ключем: введіть нікнейм і ключ кімнати на головній сторінці",
+    filteredByWorld: "Кімнати світу «{name}»",
+    filteredStandalone: "Кімнати без світу",
+    showAll: "Показати всі",
+    noRoomsInFilter: "Тут ще немає кімнат"
   },
 
   // Worlds
@@ -222,6 +226,9 @@ export const ua = {
   messages: {
     enterNickname: "Будь ласка, введіть нікнейм",
     nicknameTaken: "Цей нікнейм уже зайнятий у кімнаті. Оберіть інший або зайдіть з того браузера, з якого заходили раніше.",
+    sessionExpired: "Сесія завершилася. Увійдіть знову.",
+    connectionLost: "Зв'язок із сервером втрачено. Перепідключаємося…",
+    connectionRestored: "Зв'язок відновлено",
     enterRoomKey: "Будь ласка, введіть ключ кімнати",
     invalidRoomKey: "Невірний формат ключа кімнати. Має бути 8 символів.",
     invalidRoomData: "Отримано некоректні дані кімнати",

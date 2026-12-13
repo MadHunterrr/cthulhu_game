@@ -3,6 +3,9 @@ import jwt from 'jsonwebtoken';
 const GUEST_TOKEN_EXPIRY = '30d';
 const GUEST_TOKEN_TYPE = 'guest';
 
+// Error code sent to the client (HTTP and socket) when its token is missing, invalid or expired
+export const TOKEN_INVALID = 'TOKEN_INVALID';
+
 const getSecret = () => process.env.JWT_SECRET;
 
 // A guest token proves that its holder owns one anonymous character in one room.
