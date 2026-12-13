@@ -13,7 +13,10 @@ class RoomEditor {
     this.currentSubsceneId = 'default';
     this.isHost = false;
     this.currentSceneData = null; // Copy of the scene with selected subscene for clients
-    
+    this.scenesUpdatedAt = 0; // Players: time of the last host save applied
+    this.reloadingConfig = null; // Players: config fetch in flight (see reloadPlayerConfig)
+    this.reloadAgain = false;
+
     // Zoom and pan state (local only)
     this.zoomLevel = 1;
     this.panX = 0;
@@ -43,6 +46,9 @@ class RoomEditor {
       this.domListenersBound = true;
       this.setupEventListeners();
     }
+
+    // Time of the last host save applied (see applyPlayerScenesUpdate)
+    this.scenesUpdatedAt = 0;
 
     // Use provided config or load from API
     if (config) {
@@ -108,18 +114,20 @@ class RoomEditor {
       
       // Update isCurrent flag
       this.updateCurrentSceneFlag();
-      
-      // For clients: update Current tab
+
+      // For clients: navigate to the selected scene/subscene
+      // (or to the Current tab, if its scene isn't open to them)
       if (!this.isHost) {
-        this.renderScenes();
-        this.renderSubscenes();
-        
-        // Navigate to the selected scene/subscene
         this.currentSceneId = sceneId;
         this.currentSubsceneId = subsceneId;
-        this.displayCurrentResource();
+        this.ensureVisibleView();
+        this.renderScenes();
+        this.renderSubscenes();
       }
     });
+
+    // Players: the host saved the room's scenes or dice
+    socketClient.onScenesUpdate((data) => this.applyPlayerScenesUpdate(data));
     
     // Listen for scene list updates (availability changes)
     socketClient.onSceneListUpdate(async (data) => {
@@ -130,6 +138,8 @@ class RoomEditor {
         console.error('Cannot update scene list: invalid data');
         return;
       }
+
+      const viewBefore = this.viewSnapshot();
 
       // Players receive only the scenes they may see, without images.
       // New ones (just revealed by the host) need a fresh config with images;
@@ -178,16 +188,13 @@ class RoomEditor {
         this.updateCurrentSceneFlag();
         this.ensureVisibleView();
         this.renderScenes();
-        this.renderSubscenes();
+        this.renderSubscenes({ display: false });
       }
-      
-      // Re-render if viewing a map to show updated icons
-      const currentScene = this.currentSceneId === 'current' 
-        ? this.currentSceneData 
-        : this.roomConfig.scenes.find(s => s.id === this.currentSceneId);
-      const currentSubscene = currentScene?.subScenes.find(ss => ss.id === this.currentSubsceneId);
-      
-      if (currentSubscene?.isMap) {
+
+      // Re-render if the view changed, or to show updated icons on a map
+      const currentSubscene = this.getShownSubscene();
+
+      if (currentSubscene?.isMap || !this.sameView(viewBefore, this.viewSnapshot())) {
         console.log('Re-rendering map after scene list update');
         this.displayCurrentResource();
       }
@@ -394,33 +401,138 @@ class RoomEditor {
     return Boolean(scene && scene.subScenes.some(ss => ss.id === subsceneId));
   }
 
-  // Players: fetch the config again (the server sends only what they may see)
-  async reloadPlayerConfig() {
-    if (this.isHost || !this.currentRoom) return;
+  // The subscene on screen: from the Current tab's copy or from the scenes
+  getShownSubscene() {
+    const scene = this.currentSceneId === 'current'
+      ? this.currentSceneData
+      : this.roomConfig?.scenes.find(s => s.id === this.currentSceneId);
+    return scene?.subScenes.find(ss => ss.id === this.currentSubsceneId) || null;
+  }
 
+  // What is on screen, to redraw it (and lose the player's zoom) only when it changed
+  viewSnapshot() {
+    const subscene = this.getShownSubscene();
+    return {
+      sceneId: this.currentSceneId,
+      subsceneId: this.currentSubsceneId,
+      shown: Boolean(subscene),
+      resource: subscene?.resource || '',
+      isMap: Boolean(subscene?.isMap)
+    };
+  }
+
+  sameView(a, b) {
+    return a.sceneId === b.sceneId && a.subsceneId === b.subsceneId && a.shown === b.shown &&
+      a.resource === b.resource && a.isMap === b.isMap;
+  }
+
+  // Players: after the scenes changed, keep their view if they can still see it and redraw
+  // the tabs. The picture is redrawn only if what they look at changed.
+  refreshPlayerView(viewBefore) {
+    this.updateCurrentSceneFlag();
+    this.ensureVisibleView();
+    this.renderScenes();
+    this.renderSubscenes({ display: false });
+    this.renderDiceButtons();
+
+    if (!this.sameView(viewBefore, this.viewSnapshot())) {
+      this.displayCurrentResource();
+    }
+  }
+
+  // Players: the host saved the room config. The server sends the scenes this player may
+  // see and the dice, without images; images are fetched only when one is new or changed.
+  async applyPlayerScenesUpdate({ scenes, dices, resourcesChanged, updatedAt } = {}) {
+    if (this.isHost || !this.roomConfig || !Array.isArray(scenes)) return;
+
+    // Updates of two saves can arrive in either order: keep the newest
+    const savedAt = Date.parse(updatedAt);
+    if (Number.isFinite(savedAt)) {
+      if (savedAt < this.scenesUpdatedAt) return;
+      this.scenesUpdatedAt = savedAt;
+    }
+
+    // A config already being fetched may predate this save: fetch it again
+    if (this.reloadingConfig) this.reloadAgain = true;
+
+    const viewBefore = this.viewSnapshot();
+    const knownScenes = new Map(this.roomConfig.scenes.map(scene => [scene.id, scene]));
+    let missingImage = false;
+
+    this.roomConfig.scenes = scenes.map(({ subScenes, ...scene }) => {
+      const knownScene = knownScenes.get(scene.id);
+
+      return {
+        ...scene,
+        subScenes: (subScenes || []).map(({ hasResource, playerPositions, ...subscene }) => {
+          const known = knownScene?.subScenes.find(ss => ss.id === subscene.id);
+          const resource = hasResource ? known?.resource || '' : '';
+          if (hasResource && !resource) missingImage = true;
+
+          return {
+            ...known,
+            ...subscene,
+            resource,
+            // Tokens move by player:positionUpdate, which may be newer than this save
+            playerPositions: known?.playerPositions || playerPositions || []
+          };
+        })
+      };
+    });
+
+    if (Array.isArray(dices) && dices.length > 0) {
+      this.roomConfig.dices = dices;
+    }
+
+    this.refreshPlayerView(viewBefore);
+
+    if (resourcesChanged || missingImage) {
+      await this.reloadPlayerConfig();
+    }
+  }
+
+  // Players: fetch the config again (the server sends only what they may see).
+  // Calls made while a fetch is running share it, and it runs once more after.
+  reloadPlayerConfig() {
+    if (this.isHost || !this.currentRoom) return Promise.resolve();
+
+    if (this.reloadingConfig) {
+      this.reloadAgain = true;
+      return this.reloadingConfig;
+    }
+
+    this.reloadingConfig = (async () => {
+      try {
+        do {
+          this.reloadAgain = false;
+          await this.fetchPlayerConfig();
+        } while (this.reloadAgain && !this.isHost && this.currentRoom);
+      } finally {
+        this.reloadingConfig = null;
+      }
+    })();
+
+    return this.reloadingConfig;
+  }
+
+  async fetchPlayerConfig() {
     const roomId = this.currentRoom.id;
-    const previousSceneId = this.currentSceneId;
-    const previousSubsceneId = this.currentSubsceneId;
 
     try {
       const { config } = await api.getRoomConfig(roomId);
-      // The player may have left the room while the request was in flight
-      if (!this.currentRoom || this.currentRoom.id !== roomId) return;
+      // The player may have left the room while the request was in flight,
+      // and a newer save means this config is already stale: the loop fetches again
+      if (!this.currentRoom || this.currentRoom.id !== roomId || this.isHost || this.reloadAgain) return;
 
-      this.roomConfig = config;
-      this.initializeWithConfig();
+      const viewBefore = this.viewSnapshot();
 
-      // Keep the player's view if they can still see it
-      if (previousSceneId === 'current' && this.currentSceneData) {
-        this.currentSceneId = 'current';
-        this.currentSubsceneId = this.currentSceneData.subScenes.find(ss => ss.isSelected)?.id || this.currentSubsceneId;
-      } else if (this.hasSubscene(previousSceneId, previousSubsceneId)) {
-        this.currentSceneId = previousSceneId;
-        this.currentSubsceneId = previousSubsceneId;
+      this.roomConfig = config && typeof config === 'object' ? config : {};
+      if (!Array.isArray(this.roomConfig.scenes)) this.roomConfig.scenes = [];
+      if (!this.roomConfig.dices || this.roomConfig.dices.length === 0) {
+        this.roomConfig.dices = [100, 20, 10, 8, 6, 4];
       }
 
-      this.renderScenes();
-      this.renderSubscenes();
+      this.refreshPlayerView(viewBefore);
     } catch (error) {
       console.error('Failed to reload room config:', error);
     }
@@ -443,20 +555,34 @@ class RoomEditor {
       });
   }
 
+  // Players see a scene's tab only if it is available, and its subscene tabs only if those are
+  canViewSubscene(sceneId, subsceneId) {
+    const scene = this.roomConfig?.scenes?.find(s => s.id === sceneId);
+    const subscene = scene?.subScenes.find(ss => ss.id === subsceneId);
+    return Boolean(scene?.isAvailable && subscene?.isAvailable);
+  }
+
   // Players: if the scene they were looking at was hidden, move them to one they can see
   ensureVisibleView() {
-    if (this.currentSceneId === 'current' && this.currentSceneData) return;
-    if (this.hasSubscene(this.currentSceneId, this.currentSubsceneId)) return;
-
     const selectedSubscene = this.currentSceneData?.subScenes.find(ss => ss.isSelected);
-    const firstVisibleScene = this.roomConfig.scenes.find(scene => scene.isAvailable && scene.subScenes.length > 0);
+
+    // The Current tab follows whatever the host marked as current
+    if (this.currentSceneId === 'current' && selectedSubscene) {
+      this.currentSubsceneId = selectedSubscene.id;
+      return;
+    }
+    if (this.canViewSubscene(this.currentSceneId, this.currentSubsceneId)) return;
+
+    const firstVisibleScene = this.roomConfig.scenes.find(scene =>
+      scene.isAvailable && scene.subScenes.some(ss => ss.isAvailable)
+    );
 
     if (selectedSubscene) {
       this.currentSceneId = 'current';
       this.currentSubsceneId = selectedSubscene.id;
     } else if (firstVisibleScene) {
       this.currentSceneId = firstVisibleScene.id;
-      this.currentSubsceneId = firstVisibleScene.subScenes[0].id;
+      this.currentSubsceneId = firstVisibleScene.subScenes.find(ss => ss.isAvailable).id;
     } else {
       this.currentSceneId = null;
       this.currentSubsceneId = null;
@@ -632,7 +758,13 @@ class RoomEditor {
       document.getElementById('add-subscene-btn').classList.add('hidden');
     }
     
-    // Re-render to show/hide editor controls
+    // Re-render to show/hide editor controls (tabs: edit/delete buttons or
+    // availability checkboxes; picture: its editor toolbar). Before the room's
+    // state has arrived there is nothing to redraw: it is drawn in this mode then.
+    if (this.roomConfig) {
+      this.renderScenes();
+      this.renderSubscenes();
+    }
     this.renderDiceButtons();
   }
 
@@ -739,20 +871,21 @@ class RoomEditor {
     });
   }
 
-  renderSubscenes() {
-    // Use currentSceneData for 'current' tab, otherwise find from scenes
-    const currentScene = this.currentSceneId === 'current' 
-      ? this.currentSceneData 
-      : this.roomConfig.scenes.find(s => s.id === this.currentSceneId);
-    if (!currentScene) return;
-    
+  // display: false redraws only the tabs, leaving the picture (and its zoom) as it is
+  renderSubscenes({ display = true } = {}) {
     const subsceneTabs = document.getElementById('subscene-tabs');
     const addBtn = document.getElementById('add-subscene-btn');
-    
+
     // Clear existing tabs except add button
     const existingTabs = subsceneTabs.querySelectorAll('.tab-btn:not(.add-btn)');
     existingTabs.forEach(tab => tab.remove());
-    
+
+    // Use currentSceneData for 'current' tab, otherwise find from scenes
+    const currentScene = this.currentSceneId === 'current'
+      ? this.currentSceneData
+      : this.roomConfig.scenes.find(s => s.id === this.currentSceneId);
+    if (!currentScene) return;
+
     // Filter subscenes based on user role
     let subscenesToRender = currentScene.subScenes;
     if (!this.isHost) {
@@ -866,8 +999,10 @@ class RoomEditor {
       tab.onclick = () => this.selectSubscene(subscene.id);
       subsceneTabs.insertBefore(tab, addBtn);
     });
-    
-    this.displayCurrentResource();
+
+    if (display) {
+      this.displayCurrentResource();
+    }
   }
 
   selectScene(sceneId) {
@@ -1602,21 +1737,6 @@ class RoomEditor {
     scene.isAvailable = !scene.isAvailable;
     await this.saveConfig();
     this.renderScenes();
-    
-    // Broadcast scene list update to all users (without resource data to reduce size)
-    if (this.isHost) {
-      const scenesWithoutResources = this.roomConfig.scenes.map(scene => ({
-        ...scene,
-        subScenes: scene.subScenes.map(ss => ({
-          id: ss.id,
-          name: ss.name,
-          isAvailable: ss.isAvailable,
-          isSelected: ss.isSelected,
-          isMap: ss.isMap
-        }))
-      }));
-      socketClient.updateSceneList(this.currentRoom.id, scenesWithoutResources);
-    }
   }
 
   async toggleSubsceneAvailability(subsceneId) {
@@ -1629,22 +1749,6 @@ class RoomEditor {
     subscene.isAvailable = !subscene.isAvailable;
     await this.saveConfig();
     this.renderSubscenes();
-    
-    // Broadcast scene list update to all users (without resources to reduce payload)
-    if (this.isHost) {
-      // Clone scenes and remove resources to reduce payload size
-      const scenesWithoutResources = this.roomConfig.scenes.map(scene => ({
-        ...scene,
-        subScenes: scene.subScenes.map(ss => ({
-          id: ss.id,
-          name: ss.name,
-          isAvailable: ss.isAvailable,
-          isSelected: ss.isSelected,
-          isMap: ss.isMap
-        }))
-      }));
-      socketClient.updateSceneList(this.currentRoom.id, scenesWithoutResources);
-    }
   }
 
   async toggleSubsceneIsMap(subsceneId) {
@@ -1657,20 +1761,6 @@ class RoomEditor {
     subscene.isMap = !subscene.isMap;
     await this.saveConfig();
     this.renderSubscenes();
-
-    if (this.isHost) {
-      const scenesWithoutResources = this.roomConfig.scenes.map(scene => ({
-        ...scene,
-        subScenes: scene.subScenes.map(ss => ({
-          id: ss.id,
-          name: ss.name,
-          isAvailable: ss.isAvailable,
-          isSelected: ss.isSelected,
-          isMap: ss.isMap
-        }))
-      }));
-      socketClient.updateSceneList(this.currentRoom.id, scenesWithoutResources);
-    }
   }
 
   checkAndFixAvailability() {

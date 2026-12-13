@@ -246,6 +246,13 @@ class SocketClient {
     });
   }
 
+  // Players: the host saved scenes or dice (sent by the server, without images)
+  onScenesUpdate(callback) {
+    if (!this.socket) return;
+    this.socket.off('room:scenesUpdate');
+    this.socket.on('room:scenesUpdate', callback);
+  }
+
   onRollResult(callback) {
     if (!this.socket) return;
     this.socket.on('dice:result', callback);

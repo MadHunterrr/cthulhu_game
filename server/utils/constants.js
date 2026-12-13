@@ -24,6 +24,8 @@ export const SOCKET_EVENTS = {
   SCENE_UPDATE: 'scene:update',
   CURRENT_SCENE_UPDATE: 'scene:current',
   SCENE_LIST_UPDATE: 'scene:list',
+  // Server → players, after the host saved the room config (see playerScenesUpdate)
+  SCENES_UPDATE: 'room:scenesUpdate',
 
   // Dice rolling
   ROLL_DICE: 'dice:roll',

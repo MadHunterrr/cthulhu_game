@@ -10,10 +10,14 @@ export const viewerForSocket = (socket, hostId) => ({
 });
 
 // Sends each socket in the room its own payload, built from what that socket may see.
+// A payload of null skips that socket.
 export const emitPerViewer = async (io, roomId, hostId, event, buildPayload) => {
   const sockets = await io.in(roomChannel(roomId)).fetchSockets();
   for (const socket of sockets) {
-    socket.emit(event, buildPayload(viewerForSocket(socket, hostId)));
+    const payload = buildPayload(viewerForSocket(socket, hostId));
+    if (payload !== null && payload !== undefined) {
+      socket.emit(event, payload);
+    }
   }
 };
 

@@ -271,6 +271,36 @@ export const updateRoomConfig = async (roomId, config) => {
   return result.rows[0];
 };
 
+// Saves a new config and returns the one it replaced, read under a row lock so
+// that saves arriving together each see the config the other one left.
+// Returns { previousConfig, room }.
+export const replaceRoomConfig = async (roomId, config) => {
+  const client = await db.getClient();
+
+  try {
+    await client.query('BEGIN');
+
+    const current = await client.query('SELECT config FROM rooms WHERE id = $1 FOR UPDATE', [roomId]);
+    if (current.rows.length === 0) {
+      throw new Error('Room not found');
+    }
+
+    // clock_timestamp(): taken after the lock, so later saves get later times
+    const result = await client.query(
+      'UPDATE rooms SET config = $1, updated_at = clock_timestamp() WHERE id = $2 RETURNING id, host_id, updated_at',
+      [config, roomId]
+    );
+
+    await client.query('COMMIT');
+    return { previousConfig: current.rows[0].config, room: result.rows[0] };
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+};
+
 export const deleteRoom = async (roomId, userId) => {
   // Verify user is the host
   const isHost = await isUserHost(roomId, userId);

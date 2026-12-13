@@ -2,16 +2,17 @@ import express from 'express';
 import * as roomService from '../services/room.service.js';
 import * as worldService from '../services/world.service.js';
 import { authenticateToken, authenticateUserOrGuest } from '../middleware/auth.middleware.js';
-import { HTTP_STATUS } from '../utils/constants.js';
+import { HTTP_STATUS, SOCKET_EVENTS } from '../utils/constants.js';
 import { logger } from '../utils/logger.js';
 import { getIO } from '../socket/index.js';
-import { broadcastCharacter, roomChannel } from '../socket/broadcast.js';
+import { broadcastCharacter, emitPerViewer, roomChannel } from '../socket/broadcast.js';
 import { signGuestToken, verifyToken, isGuestPayload } from '../utils/tokens.js';
 import {
   characterViewFor,
   filterConfigForPlayer,
   filterRoomForViewer,
-  mergePlayerCharacterUpdate
+  mergePlayerCharacterUpdate,
+  playerScenesUpdate
 } from '../services/visibility.service.js';
 import { validateChanges, applyChanges } from '../utils/characterChanges.js';
 
@@ -495,11 +496,24 @@ router.put('/:roomId/config', loadRoomAccess, requireHost, async (req, res) => {
       return sendError(res, HTTP_STATUS.BAD_REQUEST, 'Config must be an object');
     }
 
-    const room = await roomService.updateRoomConfig(req.room.id, config);
+    const { previousConfig, room } = await roomService.replaceRoomConfig(req.room.id, config);
 
+    // Players get renamed, added, removed or re-imaged scenes and dice right away
+    const update = playerScenesUpdate(previousConfig, config);
+    if (update) {
+      try {
+        await emitPerViewer(getIO(), room.id, room.host_id, SOCKET_EVENTS.SCENES_UPDATE, (viewer) =>
+          viewer.isHost ? null : { ...update, updatedAt: room.updated_at }
+        );
+      } catch (broadcastError) {
+        logger.error('Failed to broadcast scenes update:', broadcastError);
+      }
+    }
+
+    // The host already has the config: don't send it (and its images) back
     res.json({
       message: 'Config updated successfully',
-      room
+      updatedAt: room.updated_at
     });
   } catch (error) {
     logger.error('Update room config error:', error);
