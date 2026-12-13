@@ -44,7 +44,7 @@ export const filterConfigForPlayer = (config) => {
   return filtered;
 };
 
-// What players see of the scenes, without the images themselves
+// What players see of the scenes (images are addresses of files, see image.service.js)
 const summarizeScenesForPlayer = (config, { withPositions }) =>
   filterScenesForPlayer(config?.scenes).map((scene) => ({
     id: scene.id,
@@ -56,42 +56,25 @@ const summarizeScenesForPlayer = (config, { withPositions }) =>
       isAvailable: subscene.isAvailable,
       isSelected: subscene.isSelected,
       isMap: subscene.isMap,
-      hasResource: Boolean(subscene.resource),
+      resource: typeof subscene.resource === 'string' ? subscene.resource : '',
       ...(withPositions ? { playerPositions: subscene.playerPositions || [] } : {})
     }))
   }));
-
-const visibleResources = (config) => {
-  const resources = new Map();
-  for (const scene of filterScenesForPlayer(config?.scenes)) {
-    for (const subscene of scene.subScenes) {
-      resources.set(`${scene.id}\u0000${subscene.id}`, subscene.resource || '');
-    }
-  }
-  return resources;
-};
 
 const dicesOf = (config) => (Array.isArray(config?.dices) ? config.dices : []);
 
 // After the host saved the room config: what players need to know, or null if
 // nothing they can see changed. Token positions alone don't count (they travel
-// as player:positionUpdate). The payload carries no images, only whether some
-// image players can see is new or different (then they fetch their config).
+// as player:positionUpdate), nor does the background (room:backgroundUpdate).
 export const playerScenesUpdate = (previousConfig, config) => {
   const before = JSON.stringify([summarizeScenesForPlayer(previousConfig, { withPositions: false }), dicesOf(previousConfig)]);
   const after = JSON.stringify([summarizeScenesForPlayer(config, { withPositions: false }), dicesOf(config)]);
 
-  const previousResources = visibleResources(previousConfig);
-  const resourcesChanged = [...visibleResources(config)].some(
-    ([key, resource]) => resource !== '' && previousResources.get(key) !== resource
-  );
-
-  if (before === after && !resourcesChanged) return null;
+  if (before === after) return null;
 
   return {
     scenes: summarizeScenesForPlayer(config, { withPositions: true }),
-    dices: dicesOf(config),
-    resourcesChanged
+    dices: dicesOf(config)
   };
 };
 

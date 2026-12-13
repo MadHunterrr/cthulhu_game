@@ -4,6 +4,7 @@ import { logger } from '../utils/logger.js';
 import { SOCKET_EVENTS } from '../utils/constants.js';
 import { filterRoomForViewer, filterScenesForPlayer } from '../services/visibility.service.js';
 import { emitPerViewer, roomChannel } from './broadcast.js';
+import { roomImageName } from '../services/image.service.js';
 
 // Same fallback the client uses when a room has no dice configured
 const DEFAULT_DICE = [100, 20, 10, 8, 6, 4];
@@ -382,9 +383,9 @@ export const handleBackgroundUpdate = async (socket, io, data = {}) => {
       return;
     }
 
+    // Only an image uploaded to this room (or none)
     const { backgroundImage } = data;
-    const isValidImage = !backgroundImage ||
-      (typeof backgroundImage === 'string' && backgroundImage.startsWith('data:image/'));
+    const isValidImage = !backgroundImage || Boolean(roomImageName(roomId, backgroundImage));
     if (!isValidImage) {
       emitError(socket, 'Invalid background image');
       return;

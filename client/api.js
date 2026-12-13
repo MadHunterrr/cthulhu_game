@@ -157,6 +157,26 @@ class API {
     });
   }
 
+  // Sends an image file to the room (host only). Returns { url } to put into the config.
+  async uploadRoomImage(roomId, file) {
+    return this.uploadImage(`/rooms/${roomId}/images`, file);
+  }
+
+  // Sends a portrait for a character (the host, or the character's player).
+  // Returns { url } to put into the sheet.
+  async uploadPortrait(roomId, characterId, file) {
+    return this.uploadImage(`/rooms/${roomId}/characters/${characterId}/portrait`, file);
+  }
+
+  // The file itself is the request body
+  async uploadImage(endpoint, file) {
+    return this.request(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': file.type || 'application/octet-stream' },
+      body: file
+    });
+  }
+
   async deleteRoom(roomId) {
     return this.request(`/rooms/${roomId}`, {
       method: 'DELETE'

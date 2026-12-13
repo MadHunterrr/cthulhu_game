@@ -60,12 +60,12 @@ CREATE TABLE rooms (
         {
           "id": "subscene_1234567890",
           "name": "Police Station",
-          "resource": "https://example.com/map.jpg"
+          "resource": "/uploads/rooms/12/3f9a0c1e5b7d4a2c8e6f1b3d5a7c9e0f.jpg"
         },
         {
           "id": "subscene_1234567891",
           "name": "Evidence Room",
-          "resource": "https://example.com/evidence.jpg"
+          "resource": "/uploads/rooms/12/a1b2c3d4e5f60718293a4b5c6d7e8f90.png"
         }
       ]
     },
@@ -76,7 +76,7 @@ CREATE TABLE rooms (
         {
           "id": "subscene_1234567892",
           "name": "Main Hall",
-          "resource": "https://example.com/hall.jpg"
+          "resource": ""
         }
       ]
     }
@@ -102,6 +102,37 @@ Authorization: Bearer <token>
   }
 }
 ```
+
+### Upload a Room Image (Host Only)
+```
+POST /api/rooms/:roomId/images
+Authorization: Bearer <token>
+Content-Type: image/png
+
+<the image file itself>
+```
+
+**Response (201):**
+```json
+{ "url": "/uploads/rooms/12/3f9a0c1e5b7d4a2c8e6f1b3d5a7c9e0f.png" }
+```
+
+Put the address into a subscene's `resource` or into `backgroundImage`, then save the config.
+Images are files on the server (`UPLOADS_DIR`), not database data. PNG, JPEG, GIF, WebP, AVIF
+and BMP up to 10 MB are accepted; the server checks the file's content, not its name
+(413: too large, 415: not one of these types). Image fields in a saved config may hold only
+addresses of this room's images (anything else is cleared); images sent inline as data URLs,
+as older versions did, are moved to files. Files the config no longer uses are deleted after
+an hour, and all of a room's images when the room (or its world) is deleted.
+
+Character portraits work the same way, with their own address:
+```
+POST /api/rooms/:roomId/characters/:characterId/portrait   (the host, or the character's player)
+→ 201 { "url": "/uploads/rooms/12/portraits/5e0c...a9.png" }
+```
+The address goes into `investigatorInfo.portrait` and is stored when the sheet is saved; a saved
+portrait may only be one of this room's portrait addresses. An uploaded portrait nobody uses is
+deleted after 7 days (a sheet may stay open, unsaved, for a long time).
 
 ### Update Room Config (Host Only)
 ```
@@ -169,7 +200,7 @@ await roomEditor.saveConfig();
    - Click "+" to add new subscene
    - Click "×" on tab to delete subscene
 4. **Resource Display**: Shows current subscene image
-   - Click "Set Resource URL" to add/change image
+   - Click "Upload Image" to add an image, "Change Image" / "Remove Image" to replace or remove it
 5. Click "View Mode" to return to normal view
 
 ### For Players
@@ -195,8 +226,8 @@ await roomEditor.saveConfig();
 3. **Assign Resources**:
    ```
    Select "Overview" subscene
-   Click "Set Resource URL"
-   Enter: "https://storage.example.com/crime-scene-map.jpg"
+   Click "Upload Image"
+   Choose the map file (it is uploaded to the server)
    
    Repeat for each subscene
    ```
@@ -228,11 +259,10 @@ DEFAULT '{
 
 ## Best Practices
 
-1. **Image Hosting**: Use reliable image hosting (Imgur, CloudStorage, etc.)
+1. **Image Storage**: Images are uploaded to the server; back up `UPLOADS_DIR` with the database
 2. **Image Size**: Optimize images for web (< 2MB recommended)
 3. **Scene Organization**: Use logical groupings (Location → Specific Areas)
-4. **Resource URLs**: Use HTTPS URLs for security
-5. **Testing**: Test scene navigation before game sessions
+4. **Testing**: Test scene navigation before game sessions
 
 ## Future Enhancements
 

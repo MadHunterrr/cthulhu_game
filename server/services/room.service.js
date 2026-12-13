@@ -433,7 +433,7 @@ export const createCharacter = async (roomId, userId, characterData, characterTy
 
 // Reads the stored sheet, builds the new one from it and saves it, all in one
 // transaction: a save that arrives meanwhile waits and then builds on this one.
-// buildData(storedCharacterRow) returns the new character_data.
+// buildData(storedCharacterRow) returns the new character_data (or a promise of it).
 export const updateCharacterFromStored = async (characterId, buildData) => {
   const client = await db.getClient();
 
@@ -452,7 +452,7 @@ export const updateCharacterFromStored = async (characterId, buildData) => {
     // so a later save always gets a later updated_at (clients keep the newest)
     const result = await client.query(
       'UPDATE characters SET character_data = $1, updated_at = clock_timestamp() WHERE id = $2 RETURNING *',
-      [buildData(current.rows[0]), characterId]
+      [await buildData(current.rows[0]), characterId]
     );
 
     await client.query('COMMIT');

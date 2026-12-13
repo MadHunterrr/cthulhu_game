@@ -1,6 +1,7 @@
 import express from 'express';
 import * as roomService from '../services/room.service.js';
 import * as worldService from '../services/world.service.js';
+import * as imageService from '../services/image.service.js';
 import { authenticateToken, authenticateUserOrGuest } from '../middleware/auth.middleware.js';
 import { HTTP_STATUS, SOCKET_EVENTS } from '../utils/constants.js';
 import { logger } from '../utils/logger.js';
@@ -75,6 +76,49 @@ const requireHost = (req, res, next) => {
     return sendError(res, HTTP_STATUS.FORBIDDEN, 'Only the host can do this');
   }
   next();
+};
+
+// Loads :characterId of the room into req.character; the host may edit any character
+// in the room, a player only their own
+const loadEditableCharacter = async (req, res, next) => {
+  try {
+    const characterId = parseId(req.params.characterId);
+    const character = characterId
+      ? await roomService.getCharacterInRoom(characterId, req.room.id)
+      : null;
+    if (!character) {
+      return sendError(res, HTTP_STATUS.NOT_FOUND, 'Character not found');
+    }
+
+    const isOwner = req.guest
+      ? req.guest.characterId === character.id
+      : character.user_id === req.user.id;
+    if (!req.viewer.isHost && !isOwner) {
+      return sendError(res, HTTP_STATUS.FORBIDDEN, 'Access denied');
+    }
+
+    req.character = character;
+    next();
+  } catch (error) {
+    logger.error('Character access check error:', error);
+    sendError(res, HTTP_STATUS.INTERNAL_SERVER_ERROR, 'Failed to check character access');
+  }
+};
+
+// An uploaded image: the file itself is the request body (see image.service.js)
+const rawImageBody = express.raw({ type: () => true, limit: imageService.MAX_IMAGE_BYTES });
+const readImageBody = (req, res, next) => rawImageBody(req, res, (error) => {
+  if (!error) return next();
+  if (error.type === 'entity.too.large') return sendError(res, 413, 'Image is too large');
+  sendError(res, HTTP_STATUS.BAD_REQUEST, 'Invalid upload');
+});
+
+const sendImageError = (res, error, logLabel) => {
+  if (error instanceof imageService.ImageError) {
+    return sendError(res, error.status, error.message);
+  }
+  logger.error(logLabel, error);
+  sendError(res, HTTP_STATUS.INTERNAL_SERVER_ERROR, 'Failed to save image');
 };
 
 // The guest's own character, if the stored guest token proves ownership
@@ -201,15 +245,9 @@ router.get('/:roomId/characters', authenticateUserOrGuest, loadRoomAccess, async
 
 // Update a character: the host may edit any character in the room,
 // a player only their own
-router.put('/:roomId/characters/:characterId', authenticateUserOrGuest, loadRoomAccess, async (req, res) => {
+router.put('/:roomId/characters/:characterId', authenticateUserOrGuest, loadRoomAccess, loadEditableCharacter, async (req, res) => {
   try {
-    const characterId = parseId(req.params.characterId);
-    const character = characterId
-      ? await roomService.getCharacterInRoom(characterId, req.room.id)
-      : null;
-    if (!character) {
-      return sendError(res, HTTP_STATUS.NOT_FOUND, 'Character not found');
-    }
+    const { character } = req;
 
     // Either { changes }: only the fields the user changed, applied to the stored sheet,
     // or { characterData }: a whole new sheet
@@ -224,21 +262,22 @@ router.put('/:roomId/characters/:characterId', authenticateUserOrGuest, loadRoom
     }
 
     const { isHost } = req.viewer;
-    const isOwner = req.guest
-      ? req.guest.characterId === character.id
-      : character.user_id === req.user.id;
-
-    if (!isHost && !isOwner) {
-      return sendError(res, HTTP_STATUS.FORBIDDEN, 'Access denied');
-    }
 
     // Built from the sheet as stored at the moment of saving, not as it was when loaded above
+    let previousPortrait = '';
     const updatedCharacter = await roomService.updateCharacterFromStored(character.id, (stored) => {
+      previousPortrait = imageService.portraitOf(stored.character_data);
       const incoming = changes !== undefined
         ? applyChanges(stored.character_data, changes)
         : characterData;
-      return isHost ? incoming : mergePlayerCharacterUpdate(stored.character_data, incoming);
+      const data = isHost ? incoming : mergePlayerCharacterUpdate(stored.character_data, incoming);
+      return imageService.preparePortrait(req.room.id, data);
     });
+
+    // The file of a replaced portrait goes (after a while: see image.service.js)
+    if (imageService.portraitOf(updatedCharacter.character_data) !== previousPortrait) {
+      imageService.pruneRoomPortraitsSafe(req.room.id);
+    }
 
     await broadcastCharacterSafe(req.room, 'character:updated', updatedCharacter);
 
@@ -249,6 +288,17 @@ router.put('/:roomId/characters/:characterId', authenticateUserOrGuest, loadRoom
   } catch (error) {
     logger.error('Update character error:', error);
     sendError(res, HTTP_STATUS.INTERNAL_SERVER_ERROR, 'Failed to update character');
+  }
+});
+
+// Upload a portrait for a character (the host, or the character's player).
+// Answers with its address, to put into the sheet; the sheet's save stores it.
+router.post('/:roomId/characters/:characterId/portrait', authenticateUserOrGuest, loadRoomAccess, loadEditableCharacter, readImageBody, async (req, res) => {
+  try {
+    const url = await imageService.saveUploadedPortrait(req.room.id, req.body);
+    res.status(HTTP_STATUS.CREATED).json({ url });
+  } catch (error) {
+    sendImageError(res, error, 'Upload portrait error:');
   }
 });
 
@@ -303,9 +353,9 @@ router.post('/:roomId/characters', loadRoomAccess, async (req, res) => {
     }
 
     // Players create their own character under their username
-    const dataToSave = req.viewer.isHost
+    const dataToSave = await imageService.preparePortrait(req.room.id, req.viewer.isHost
       ? characterData
-      : mergePlayerCharacterUpdate({ investigatorInfo: { name: req.user.username } }, characterData);
+      : mergePlayerCharacterUpdate({ investigatorInfo: { name: req.user.username } }, characterData));
 
     const character = await roomService.createCharacter(
       req.room.id,
@@ -343,6 +393,7 @@ router.delete('/:roomId/characters/:characterId', loadRoomAccess, requireHost, a
     }
 
     await roomService.deleteCharacter(character.id);
+    imageService.pruneRoomPortraitsSafe(req.room.id);
 
     try {
       getIO().to(roomChannel(req.room.id)).emit('character:deleted', {
@@ -488,6 +539,18 @@ router.put('/:roomId/scene', loadRoomAccess, requireHost, async (req, res) => {
 });
 
 // Update room config (host only)
+// Upload an image for the room (host only): the file itself is the request body.
+// Answers with its address, to put into the config.
+router.post('/:roomId/images', loadRoomAccess, requireHost, readImageBody, async (req, res) => {
+  try {
+    const config = await roomService.getRoomConfig(req.room.id);
+    const url = await imageService.saveUploadedImage(req.room.id, req.body, config);
+    res.status(HTTP_STATUS.CREATED).json({ url });
+  } catch (error) {
+    sendImageError(res, error, 'Upload room image error:');
+  }
+});
+
 router.put('/:roomId/config', loadRoomAccess, requireHost, async (req, res) => {
   try {
     const { config } = req.body;
@@ -496,7 +559,19 @@ router.put('/:roomId/config', loadRoomAccess, requireHost, async (req, res) => {
       return sendError(res, HTTP_STATUS.BAD_REQUEST, 'Config must be an object');
     }
 
+    // Images come as addresses of uploaded files; pages opened before the move to files
+    // may still send them inline, as data URLs
+    await imageService.storeInlineImages(req.room.id, config);
+    if (imageService.dropForeignImages(req.room.id, config)) {
+      logger.warn('Room config: cleared images that are not uploaded files', { roomId: req.room.id });
+    }
+
     const { previousConfig, room } = await roomService.replaceRoomConfig(req.room.id, config);
+
+    // Files of replaced or removed images go (after a while: see pruneRoomImages)
+    if (imageService.imagesChanged(room.id, previousConfig, config)) {
+      imageService.pruneRoomImagesSafe(room.id, config);
+    }
 
     // Players get renamed, added, removed or re-imaged scenes and dice right away
     const update = playerScenesUpdate(previousConfig, config);
@@ -530,6 +605,7 @@ router.delete('/:roomId', async (req, res) => {
     }
 
     await roomService.deleteRoom(roomId, req.user.id);
+    await imageService.removeRoomImagesSafe(roomId);
 
     res.json({
       message: 'Room deleted successfully'

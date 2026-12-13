@@ -2,7 +2,7 @@
 import { api } from './api.js';
 import { i18n } from './i18n.js';
 import { socket as socketClient } from './socket.js';
-import { escapeHtml, cssImageUrl } from './utils.js';
+import { escapeHtml, cssImageUrl, safeImageUrl, ROOM_IMAGE_TYPES, isRoomImageType, uploadErrorKey } from './utils.js';
 
 class RoomEditor {
   constructor() {
@@ -441,8 +441,8 @@ class RoomEditor {
   }
 
   // Players: the host saved the room config. The server sends the scenes this player may
-  // see and the dice, without images; images are fetched only when one is new or changed.
-  async applyPlayerScenesUpdate({ scenes, dices, resourcesChanged, updatedAt } = {}) {
+  // see (images as addresses of files) and the dice.
+  applyPlayerScenesUpdate({ scenes, dices, updatedAt } = {}) {
     if (this.isHost || !this.roomConfig || !Array.isArray(scenes)) return;
 
     // Updates of two saves can arrive in either order: keep the newest
@@ -457,22 +457,18 @@ class RoomEditor {
 
     const viewBefore = this.viewSnapshot();
     const knownScenes = new Map(this.roomConfig.scenes.map(scene => [scene.id, scene]));
-    let missingImage = false;
 
     this.roomConfig.scenes = scenes.map(({ subScenes, ...scene }) => {
       const knownScene = knownScenes.get(scene.id);
 
       return {
         ...scene,
-        subScenes: (subScenes || []).map(({ hasResource, playerPositions, ...subscene }) => {
+        subScenes: (subScenes || []).map(({ playerPositions, ...subscene }) => {
           const known = knownScene?.subScenes.find(ss => ss.id === subscene.id);
-          const resource = hasResource ? known?.resource || '' : '';
-          if (hasResource && !resource) missingImage = true;
 
           return {
             ...known,
             ...subscene,
-            resource,
             // Tokens move by player:positionUpdate, which may be newer than this save
             playerPositions: known?.playerPositions || playerPositions || []
           };
@@ -485,10 +481,6 @@ class RoomEditor {
     }
 
     this.refreshPlayerView(viewBefore);
-
-    if (resourcesChanged || missingImage) {
-      await this.reloadPlayerConfig();
-    }
   }
 
   // Players: fetch the config again (the server sends only what they may see).
@@ -1130,9 +1122,12 @@ class RoomEditor {
     const display = document.getElementById('scene-resource-display');
     let transformContainer = null; // Declare at function scope
     
-    if (currentSubscene.resource) {
+    // Only room images uploaded to the server (or old inline ones)
+    const imageUrl = safeImageUrl(currentSubscene.resource);
+    
+    if (imageUrl) {
       const img = document.createElement('img');
-      img.src = currentSubscene.resource;
+      img.src = imageUrl;
       img.alt = currentSubscene.name;
       img.draggable = false; // Disable native image drag
       img.onerror = () => {
@@ -1470,7 +1465,7 @@ class RoomEditor {
     // Create file input
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = 'image/*';
+    input.accept = ROOM_IMAGE_TYPES;
     
     input.onchange = async (e) => {
       const file = e.target.files[0];
@@ -1482,8 +1477,8 @@ class RoomEditor {
         return;
       }
       
-      // Validate file type
-      if (!file.type.startsWith('image/')) {
+      // Validate file type (the server checks the content too)
+      if (!isRoomImageType(file)) {
         alert(i18n.t('messages.invalidFileType'));
         return;
       }
@@ -1493,11 +1488,11 @@ class RoomEditor {
         const display = document.getElementById('scene-resource-display');
         display.innerHTML = `<p class="placeholder">${i18n.t('room.loadingImage')}</p>`;
         
-        // Convert to base64
-        const base64 = await this.fileToBase64(file);
+        // The file goes to the server; the config keeps its address
+        const { url } = await api.uploadRoomImage(this.currentRoom.id, file);
         
         // Store in config
-        currentSubscene.resource = base64;
+        currentSubscene.resource = url;
         currentSubscene.resourceName = file.name;
         currentSubscene.resourceType = file.type;
         currentSubscene.resourceSize = file.size;
@@ -1508,7 +1503,7 @@ class RoomEditor {
         alert(i18n.t('messages.imageUploadedSuccess'));
       } catch (error) {
         console.error('Failed to upload image:', error);
-        alert(i18n.t('messages.failedToUploadImage'));
+        alert(i18n.t(uploadErrorKey(error)));
         this.displayCurrentResource();
       }
     };
@@ -1516,14 +1511,6 @@ class RoomEditor {
     input.click();
   }
 
-  fileToBase64(file) {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result);
-      reader.onerror = reject;
-      reader.readAsDataURL(file);
-    });
-  }
 
   async saveConfig() {
     try {
@@ -1791,7 +1778,7 @@ class RoomEditor {
   async uploadBackground() {
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = 'image/*';
+    input.accept = ROOM_IMAGE_TYPES;
     
     input.onchange = async (e) => {
       const file = e.target.files[0];
@@ -1803,25 +1790,27 @@ class RoomEditor {
         return;
       }
 
+      if (!isRoomImageType(file)) {
+        alert(i18n.t('messages.invalidFileType'));
+        return;
+      }
+
       try {
-        const reader = new FileReader();
-        reader.onload = async (event) => {
-          const backgroundUrl = event.target.result;
+        // The file goes to the server; the config keeps its address
+        const { url: backgroundUrl } = await api.uploadRoomImage(this.currentRoom.id, file);
           
-          // Update room config with background
-          if (!this.roomConfig) this.roomConfig = { scenes: [] };
-          this.roomConfig.backgroundImage = backgroundUrl;
+        // Update room config with background
+        if (!this.roomConfig) this.roomConfig = { scenes: [] };
+        this.roomConfig.backgroundImage = backgroundUrl;
           
-          await this.saveConfig();
-          this.applyRoomBackground();
+        await this.saveConfig();
+        this.applyRoomBackground();
           
-          // Broadcast to all users
-          socketClient.broadcastBackground(this.currentRoom.id, backgroundUrl);
-        };
-        reader.readAsDataURL(file);
+        // Broadcast to all users
+        socketClient.broadcastBackground(this.currentRoom.id, backgroundUrl);
       } catch (error) {
         console.error('Failed to upload background:', error);
-        alert('Failed to upload background');
+        alert(error.status === 415 ? i18n.t(uploadErrorKey(error)) : 'Failed to upload background');
       }
     };
     

@@ -27,7 +27,13 @@ npm install
 PORT=3000
 DATABASE_URL=postgresql://user:password@localhost:5432/cthulhu_vtt
 JWT_SECRET=your-secret-key-here
+# Optional: where uploaded images are kept (default: ./uploads)
+UPLOADS_DIR=/var/lib/cthulhu-vtt/uploads
 ```
+
+Images (scene pictures, room backgrounds and character portraits) are files in `UPLOADS_DIR`,
+not database data: back this folder up together with the database, and keep it on a persistent disk.
+On start, the server moves images that older versions stored in the database into this folder.
 
 3. Set up the database:
 ```bash

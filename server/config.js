@@ -1,7 +1,11 @@
 import dotenv from 'dotenv';
+import { fileURLToPath } from 'url';
+import { dirname, join, resolve } from 'path';
 
 // Load environment variables immediately
 dotenv.config();
+
+const projectRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 export const config = {
   port: process.env.PORT || 3000,
@@ -18,5 +22,7 @@ export const config = {
   },
   client: {
     url: process.env.CLIENT_URL || '*'
-  }
+  },
+  // Uploaded room images (scene pictures, backgrounds). Must survive restarts and redeploys.
+  uploadsDir: resolve(process.env.UPLOADS_DIR || join(projectRoot, 'uploads'))
 };

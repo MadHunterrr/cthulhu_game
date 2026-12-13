@@ -6,6 +6,8 @@ import roomsRoutes from './routes/rooms.routes.js';
 import worldRoutes from './routes/world.routes.js';
 import { logger } from './utils/logger.js';
 import { HTTP_STATUS } from './utils/constants.js';
+import { config } from './config.js';
+import { UPLOADS_URL } from './services/image.service.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -41,6 +43,21 @@ app.get('/health', (req, res) => {
 app.use('/api/auth', authRoutes);
 app.use('/api/worlds', worldRoutes);
 app.use('/api/rooms', roomsRoutes);
+
+// Uploaded room images (see services/image.service.js). A file name is never reused,
+// so browsers may keep them for good. The headers stop an image opened on its own
+// (an old SVG, say) from running scripts, and browsers from guessing other types.
+app.use(
+  UPLOADS_URL,
+  (req, res, next) => {
+    res.set({
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+    });
+    next();
+  },
+  express.static(config.uploadsDir, { index: false, dotfiles: 'ignore', immutable: true, maxAge: '365d' })
+);
 
 // Serve static files from client directory
 app.use(express.static(join(__dirname, '..', 'client')));

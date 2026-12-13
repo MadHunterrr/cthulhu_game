@@ -2,7 +2,7 @@
 import { api } from './api.js';
 import { i18n } from './i18n.js';
 import { socket as socketClient } from './socket.js';
-import { escapeHtml as esc, safeImageUrl } from './utils.js';
+import { escapeHtml as esc, safeImageUrl, ROOM_IMAGE_TYPES, isRoomImageType, uploadErrorKey } from './utils.js';
 
 const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
@@ -1333,7 +1333,7 @@ class CharacterSheet {
   async uploadPortrait(characterId) {
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = 'image/*';
+    input.accept = ROOM_IMAGE_TYPES;
 
     input.onchange = async (e) => {
       const file = e.target.files[0];
@@ -1344,17 +1344,28 @@ class CharacterSheet {
         return;
       }
 
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        // The portrait is saved with the rest of the sheet
+      if (!isRoomImageType(file)) {
+        alert(i18n.t('messages.invalidFileType'));
+        return;
+      }
+
+      if (!this.currentRoom) return;
+
+      try {
+        // The file goes to the server; the sheet keeps its address
+        const { url } = await api.uploadPortrait(this.currentRoom.id, characterId, file);
+
+        // The portrait is saved with the rest of the sheet (if it is still open)
         const data = this.editDraft(characterId);
         if (!data) return;
 
         if (!data.investigatorInfo) data.investigatorInfo = {};
-        data.investigatorInfo.portrait = event.target.result;
+        data.investigatorInfo.portrait = url;
         this.renderSheet();
-      };
-      reader.readAsDataURL(file);
+      } catch (error) {
+        console.error('Failed to upload portrait:', error);
+        alert(i18n.t(uploadErrorKey(error)));
+      }
     };
 
     input.click();

@@ -9,15 +9,32 @@ export function escapeHtml(value) {
     .replace(/'/g, '&#39;');
 }
 
-// Images in this app are uploaded files stored as data URLs.
+// Images in this app are files uploaded to the server (room images and portraits, see
+// server/services/image.service.js) or, in data older than that, data URLs.
 // Anything else (javascript:, external URLs, CSS tricks) is dropped.
+const ROOM_IMAGE_URL = /^\/uploads\/rooms\/\d+\/(portraits\/)?[0-9a-f]{32}\.(png|jpg|gif|webp|avif|bmp|svg)$/;
 const DATA_IMAGE_URL = /^data:image\/[a-z0-9.+-]+;base64,[a-z0-9+/=\s]+$/i;
 
 export function safeImageUrl(value) {
-  return typeof value === 'string' && DATA_IMAGE_URL.test(value) ? value : '';
+  return typeof value === 'string' && (ROOM_IMAGE_URL.test(value) || DATA_IMAGE_URL.test(value)) ? value : '';
 }
 
-// For CSS url("..."): only safe data URLs, which contain no quotes or brackets
+// Image types the server accepts for uploads (it checks the file's content itself)
+export const ROOM_IMAGE_TYPES = 'image/png,image/jpeg,image/gif,image/webp,image/avif,image/bmp';
+
+// A type the server takes; an unknown one (some browsers leave it empty) is for the server to judge
+export function isRoomImageType(file) {
+  return !file.type || ROOM_IMAGE_TYPES.split(',').includes(file.type);
+}
+
+// The message (an i18n key) for a failed image upload
+export function uploadErrorKey(error) {
+  if (error?.status === 413) return 'messages.fileTooLarge';
+  if (error?.status === 415) return 'messages.invalidFileType';
+  return 'messages.failedToUploadImage';
+}
+
+// For CSS url("..."): only safe addresses, which contain no quotes or brackets
 export function cssImageUrl(value) {
   const url = safeImageUrl(value);
   return url ? `url("${url}")` : '';

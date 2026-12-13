@@ -1,5 +1,6 @@
 import db from '../db/index.js';
 import { logger } from '../utils/logger.js';
+import { removeRoomImagesSafe } from './image.service.js';
 
 export const createWorld = async (name, hostId) => {
   if (!name || !hostId) {
@@ -60,7 +61,10 @@ export const deleteWorld = async (worldId, hostId) => {
     throw new Error('Not authorized to delete this world');
   }
 
+  // Its rooms go with it (ON DELETE CASCADE), and so do their images
+  const rooms = await db.query('SELECT id FROM rooms WHERE world_id = $1', [worldId]);
   await db.query('DELETE FROM worlds WHERE id = $1', [worldId]);
+  await Promise.all(rooms.rows.map((room) => removeRoomImagesSafe(room.id)));
 
   logger.info('World deleted:', { worldId });
 };
