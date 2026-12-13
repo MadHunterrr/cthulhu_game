@@ -1,49 +1,67 @@
-import jwt from 'jsonwebtoken';
 import { HTTP_STATUS } from '../utils/constants.js';
 import { logger } from '../utils/logger.js';
+import { verifyToken, isGuestPayload } from '../utils/tokens.js';
 
-export const authenticateToken = (req, res, next) => {
+const getBearerToken = (req) => {
   const authHeader = req.headers['authorization'];
-  const token = authHeader && authHeader.split(' ')[1]; // Bearer TOKEN
+  return authHeader && authHeader.split(' ')[1]; // Bearer TOKEN
+};
+
+const decodeToken = (req, res) => {
+  const token = getBearerToken(req);
 
   if (!token) {
-    return res.status(HTTP_STATUS.UNAUTHORIZED).json({
+    res.status(HTTP_STATUS.UNAUTHORIZED).json({
       error: 'Access token required'
     });
+    return null;
   }
 
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    req.user = {
-      id: decoded.userId,
-      username: decoded.username
-    };
-    next();
+    return verifyToken(token);
   } catch (error) {
     logger.error('Token verification failed:', error);
-    return res.status(HTTP_STATUS.FORBIDDEN).json({
+    res.status(HTTP_STATUS.FORBIDDEN).json({
       error: 'Invalid or expired token'
     });
+    return null;
   }
 };
 
-export const optionalAuth = (req, res, next) => {
-  const authHeader = req.headers['authorization'];
-  const token = authHeader && authHeader.split(' ')[1];
+// Registered users only
+export const authenticateToken = (req, res, next) => {
+  const decoded = decodeToken(req, res);
+  if (!decoded) return;
 
-  if (!token) {
-    return next();
+  if (isGuestPayload(decoded)) {
+    return res.status(HTTP_STATUS.FORBIDDEN).json({
+      error: 'This action requires a registered account'
+    });
   }
 
-  try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+  req.user = {
+    id: decoded.userId,
+    username: decoded.username
+  };
+  next();
+};
+
+// Registered users (req.user) or room guests (req.guest)
+export const authenticateUserOrGuest = (req, res, next) => {
+  const decoded = decodeToken(req, res);
+  if (!decoded) return;
+
+  if (isGuestPayload(decoded)) {
+    req.guest = {
+      roomId: decoded.roomId,
+      characterId: decoded.characterId,
+      nickname: decoded.nickname
+    };
+  } else {
     req.user = {
       id: decoded.userId,
       username: decoded.username
     };
-  } catch (error) {
-    logger.warn('Optional auth failed, continuing without user');
   }
-
   next();
 };

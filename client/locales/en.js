@@ -210,6 +210,7 @@ export const en = {
   // Messages
   messages: {
     enterNickname: "Please enter your nickname",
+    nicknameTaken: "This nickname is already taken in this room. Choose another one, or rejoin from the browser you used before.",
     enterRoomKey: "Please enter a room key",
     invalidRoomKey: "Invalid room key format. Must be 8 characters.",
     invalidRoomData: "Invalid room data received",

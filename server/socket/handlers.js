@@ -2,393 +2,434 @@ import * as roomService from '../services/room.service.js';
 import * as diceService from '../services/dice.service.js';
 import { logger } from '../utils/logger.js';
 import { SOCKET_EVENTS } from '../utils/constants.js';
+import { filterRoomForViewer, filterScenesForPlayer } from '../services/visibility.service.js';
+import { emitPerViewer, roomChannel } from './broadcast.js';
+
+// Same fallback the client uses when a room has no dice configured
+const DEFAULT_DICE = [100, 20, 10, 8, 6, 4];
+const MAX_DISPLAY_NAME_LENGTH = 30;
+const MAX_ID_LENGTH = 100;
+const MAX_TOKEN_NAME_LENGTH = 200;
 
 // Track active connections per room for reconnection logic
 const activeRooms = new Map(); // roomId -> Set of socketIds
 
-export const handleJoinRoom = async (socket, io, data) => {
+const parseRoomId = (value) => {
+  const id = Number(value);
+  return Number.isInteger(id) && id > 0 ? id : null;
+};
+
+const isShortString = (value, maxLength) =>
+  typeof value === 'string' && value.length > 0 && value.length <= maxLength;
+
+const emitError = (socket, message) => socket.emit(SOCKET_EVENTS.ERROR, { message });
+
+const isInRoom = (socket, roomId) => roomId !== null && socket.rooms.has(roomChannel(roomId));
+
+// The room an event targets: the one named in the event (or the socket's
+// current room), but only if this socket has actually joined it.
+const resolveRoomId = (socket, data) => {
+  const roomId = parseRoomId(data?.roomId ?? socket.currentRoom);
+  return isInRoom(socket, roomId) ? roomId : null;
+};
+
+const isSocketHost = async (socket, roomId) => {
+  if (!socket.isAuthenticated) return false;
+  const room = await roomService.getRoomById(roomId);
+  return Boolean(room && room.host_id === socket.userId);
+};
+
+const trackSocket = (roomId, socketId) => {
+  if (!activeRooms.has(roomId)) {
+    activeRooms.set(roomId, new Set());
+  }
+  activeRooms.get(roomId).add(socketId);
+};
+
+const untrackSocket = (roomId, socketId) => {
+  if (activeRooms.has(roomId)) {
+    activeRooms.get(roomId).delete(socketId);
+    if (activeRooms.get(roomId).size === 0) {
+      activeRooms.delete(roomId);
+    }
+  }
+};
+
+const getRoomParticipants = async (io, roomId) => {
+  const roomSockets = await io.in(roomChannel(roomId)).fetchSockets();
+  const activeSockets = roomSockets.map(s => ({
+    sessionId: s.sessionId,
+    username: s.username,
+    isAuthenticated: s.isAuthenticated,
+    userId: s.userId
+  }));
+  return roomService.getRoomParticipantsWithAnonymous(roomId, activeSockets);
+};
+
+const broadcastParticipants = async (io, roomId) => {
+  const participants = await getRoomParticipants(io, roomId);
+  io.to(roomChannel(roomId)).emit('participants:update', { participants });
+};
+
+const leaveRoom = async (socket, io, roomId) => {
+  socket.leave(roomChannel(roomId));
+  untrackSocket(roomId, socket.id);
+
+  if (socket.currentRoom === roomId) {
+    socket.currentRoom = null;
+  }
+
+  logger.info('User left room via socket:', { userId: socket.userId, roomId });
+
+  socket.to(roomChannel(roomId)).emit('user:left', {
+    userId: socket.userId,
+    username: socket.username
+  });
+
+  await broadcastParticipants(io, roomId);
+};
+
+export const handleJoinRoom = async (socket, io, data = {}) => {
   try {
     const { roomId, roomKey } = data;
 
     let room;
 
     if (roomKey) {
-      // Join by room key (anonymous or authenticated)
+      // Join by room key (guests and registered users)
+      if (typeof roomKey !== 'string') {
+        emitError(socket, 'Invalid room key');
+        return;
+      }
       room = await roomService.getRoomByKey(roomKey);
       if (!room) {
-        socket.emit(SOCKET_EVENTS.ERROR, { message: 'Invalid room key' });
+        emitError(socket, 'Invalid room key');
         return;
       }
     } else if (roomId) {
-      // Join by room ID (authenticated users only with permission)
+      // Join by room ID (registered participants only)
       if (!socket.isAuthenticated) {
-        socket.emit(SOCKET_EVENTS.ERROR, { message: 'Authentication required to join by room ID' });
+        emitError(socket, 'Authentication required to join by room ID');
         return;
       }
-      
-      const hasAccess = await roomService.isUserInRoom(roomId, socket.userId);
+
+      const id = parseRoomId(roomId);
+      const hasAccess = id !== null && await roomService.isUserInRoom(id, socket.userId);
       if (!hasAccess) {
-        socket.emit(SOCKET_EVENTS.ERROR, { message: 'Access denied to this room' });
+        emitError(socket, 'Access denied to this room');
         return;
       }
-      
-      room = await roomService.getRoomById(roomId);
+
+      room = await roomService.getRoomById(id);
     } else {
-      socket.emit(SOCKET_EVENTS.ERROR, { message: 'Room ID or room key is required' });
+      emitError(socket, 'Room ID or room key is required');
       return;
     }
 
     if (!room) {
-      socket.emit(SOCKET_EVENTS.ERROR, { message: 'Room not found' });
+      emitError(socket, 'Room not found');
       return;
     }
 
-    // Join socket.io room
-    socket.join(`room:${room.id}`);
-    socket.currentRoom = room.id;
-
-    // Track active connection
-    if (!activeRooms.has(room.id)) {
-      activeRooms.set(room.id, new Set());
+    // A guest token is valid for one room only
+    if (socket.isGuest && room.id !== socket.guestRoomId) {
+      emitError(socket, 'Access denied to this room');
+      return;
     }
-    activeRooms.get(room.id).add(socket.id);
 
-    logger.info('User joined room via socket:', { 
-      userId: socket.userId, 
+    // One room at a time per connection
+    if (socket.currentRoom && socket.currentRoom !== room.id && isInRoom(socket, socket.currentRoom)) {
+      await leaveRoom(socket, io, socket.currentRoom);
+    }
+
+    socket.join(roomChannel(room.id));
+    socket.currentRoom = room.id;
+    trackSocket(room.id, socket.id);
+
+    logger.info('User joined room via socket:', {
+      userId: socket.userId,
       username: socket.username,
       socketId: socket.id,
       roomId: room.id,
-      isAuthenticated: socket.isAuthenticated 
+      isAuthenticated: socket.isAuthenticated
     });
 
-    // Get all active sockets in this room for participant list
-    const roomSockets = await io.in(`room:${room.id}`).fetchSockets();
-    const activeSockets = roomSockets.map(s => ({
-      sessionId: s.sessionId,
-      username: s.username,
-      isAuthenticated: s.isAuthenticated,
-      userId: s.userId
-    }));
-
-    // Get room state and send to client
-    const participants = await roomService.getRoomParticipantsWithAnonymous(room.id, activeSockets);
-    const config = await roomService.getRoomConfig(room.id);
+    const isHost = socket.isAuthenticated && room.host_id === socket.userId;
+    const roomView = filterRoomForViewer(room, isHost);
+    const participants = await getRoomParticipants(io, room.id);
 
     socket.emit(SOCKET_EVENTS.ROOM_STATE, {
-      room,
+      room: roomView,
       participants,
-      config
+      config: roomView.config
     });
 
     // Notify others in room and broadcast updated participant list
-    socket.to(`room:${room.id}`).emit('user:joined', {
+    socket.to(roomChannel(room.id)).emit('user:joined', {
       userId: socket.userId || socket.sessionId,
       username: socket.username,
       isAuthenticated: socket.isAuthenticated
     });
 
-    // Broadcast updated participants list to all in room including the new joiner
-    io.to(`room:${room.id}`).emit('participants:update', { participants });
+    io.to(roomChannel(room.id)).emit('participants:update', { participants });
   } catch (error) {
     logger.error('Join room error:', error);
-    socket.emit(SOCKET_EVENTS.ERROR, { message: 'Failed to join room' });
+    emitError(socket, 'Failed to join room');
   }
 };
 
-export const handleLeaveRoom = async (socket, io, data) => {
+export const handleLeaveRoom = async (socket, io, data = {}) => {
   try {
-    const { roomId } = data;
-
-    if (!roomId) {
+    const roomId = parseRoomId(data?.roomId);
+    if (!isInRoom(socket, roomId)) {
       return;
     }
 
-    socket.leave(`room:${roomId}`);
-
-    // Remove from active connections
-    if (activeRooms.has(roomId)) {
-      activeRooms.get(roomId).delete(socket.id);
-      if (activeRooms.get(roomId).size === 0) {
-        activeRooms.delete(roomId);
-      }
-    }
-
-    logger.info('User left room via socket:', { userId: socket.userId, roomId });
-
-    // Get updated participant list
-    const roomSockets = await io.in(`room:${roomId}`).fetchSockets();
-    const activeSockets = roomSockets.map(s => ({
-      sessionId: s.sessionId,
-      username: s.username,
-      isAuthenticated: s.isAuthenticated,
-      userId: s.userId
-    }));
-    const participants = await roomService.getRoomParticipantsWithAnonymous(roomId, activeSockets);
-
-    // Notify others in room
-    socket.to(`room:${roomId}`).emit('user:left', {
-      userId: socket.userId,
-      username: socket.username
-    });
-
-    // Broadcast updated participants list to remaining users
-    io.to(`room:${roomId}`).emit('participants:update', { participants });
-
-    socket.currentRoom = null;
+    await leaveRoom(socket, io, roomId);
   } catch (error) {
     logger.error('Leave room error:', error);
   }
 };
 
-export const handleRollDice = async (socket, io, data) => {
+export const handleRollDice = async (socket, io, data = {}) => {
   try {
-    const { roomId, diceType, count, skillValue } = data;
-
-    if (!roomId && !socket.currentRoom) {
-      socket.emit(SOCKET_EVENTS.ERROR, { message: 'Room ID is required' });
+    const roomId = resolveRoomId(socket, data);
+    if (!roomId) {
+      emitError(socket, 'You are not in this room');
       return;
     }
 
-    const targetRoomId = roomId || socket.currentRoom;
-
-    // For authenticated users, verify they're in the room
-    if (socket.isAuthenticated) {
-      const hasAccess = await roomService.isUserInRoom(targetRoomId, socket.userId);
-      if (!hasAccess) {
-        socket.emit(SOCKET_EVENTS.ERROR, { message: 'You are not in this room' });
-        return;
-      }
+    const room = await roomService.getRoomById(roomId);
+    if (!room) {
+      emitError(socket, 'Room not found');
+      return;
     }
 
-    // Check if user is host
-    const isHost = socket.isAuthenticated && await roomService.isUserHost(targetRoomId, socket.userId);
-    
+    const config = room.config || {};
+    const isHost = socket.isAuthenticated && room.host_id === socket.userId;
+
     // If not host, check if dice rolling is allowed for clients
-    if (!isHost) {
-      const config = await roomService.getRoomConfig(targetRoomId);
-      if (config && config.allowClientDiceRolls === false) {
-        socket.emit(SOCKET_EVENTS.ERROR, { message: 'Only the host can roll dice' });
-        return;
-      }
-    }
-
-    // Extract dice sides from diceType (e.g., "d100" -> 100)
-    const diceSides = parseInt(diceType.replace(/^d/, ''));
-    
-    if (isNaN(diceSides) || diceSides < 1) {
-      socket.emit(SOCKET_EVENTS.ERROR, { message: 'Invalid dice type' });
+    if (!isHost && config.allowClientDiceRolls === false) {
+      emitError(socket, 'Only the host can roll dice');
       return;
     }
+
+    // Only dice configured for this room, e.g. "d100" -> 100
+    const match = typeof data.diceType === 'string' ? /^d(\d{1,4})$/.exec(data.diceType) : null;
+    const diceSides = match ? Number(match[1]) : NaN;
+    const allowedDice = Array.isArray(config.dices) && config.dices.length > 0
+      ? config.dices.map(Number)
+      : DEFAULT_DICE;
+
+    if (!allowedDice.includes(diceSides)) {
+      emitError(socket, 'Invalid dice type');
+      return;
+    }
+
+    const skillValue = Number.isInteger(data.skillValue) && data.skillValue >= 1 && data.skillValue <= 100
+      ? data.skillValue
+      : null;
 
     const rollResult = diceService.rollDice(diceSides, skillValue);
 
-    // Save to database only for authenticated users
+    // Save to database only for registered users
     if (socket.isAuthenticated && socket.userId) {
       await diceService.saveDiceRoll(
-        targetRoomId,
+        roomId,
         socket.userId,
-        diceType,
+        rollResult.diceType,
         rollResult.result,
         rollResult.resultType || null
       );
     }
 
     // Broadcast result to all in room
-    io.to(`room:${targetRoomId}`).emit(SOCKET_EVENTS.ROLL_RESULT, {
+    io.to(roomChannel(roomId)).emit(SOCKET_EVENTS.ROLL_RESULT, {
       userId: socket.userId || socket.sessionId,
       username: socket.username,
       ...rollResult,
       timestamp: new Date().toISOString()
     });
 
-    logger.info('Dice rolled:', { 
-      userId: socket.userId || socket.sessionId, 
+    logger.info('Dice rolled:', {
+      userId: socket.userId || socket.sessionId,
       username: socket.username,
-      roomId: targetRoomId, 
-      diceType, 
-      result: rollResult 
+      roomId,
+      diceType: rollResult.diceType,
+      result: rollResult
     });
   } catch (error) {
     logger.error('Roll dice error:', error);
-    socket.emit(SOCKET_EVENTS.ERROR, { message: 'Failed to roll dice' });
+    emitError(socket, 'Failed to roll dice');
   }
 };
 
-export const handleClearDiceResults = async (socket, io, data) => {
+export const handleClearDiceResults = async (socket, io, data = {}) => {
   try {
-    const { roomId } = data;
-
-    if (!roomId && !socket.currentRoom) {
-      socket.emit(SOCKET_EVENTS.ERROR, { message: 'Room ID is required' });
+    const roomId = resolveRoomId(socket, data);
+    if (!roomId) {
+      emitError(socket, 'You are not in this room');
       return;
     }
 
-    const targetRoomId = roomId || socket.currentRoom;
-
-    // Verify user is host
-    if (socket.isAuthenticated) {
-      const isHost = await roomService.isUserHost(targetRoomId, socket.userId);
-      if (!isHost) {
-        socket.emit(SOCKET_EVENTS.ERROR, { message: 'Only the host can clear dice results' });
-        return;
-      }
-    } else {
-      // Anonymous users cannot clear dice results
-      socket.emit(SOCKET_EVENTS.ERROR, { message: 'Authentication required' });
+    if (!(await isSocketHost(socket, roomId))) {
+      emitError(socket, 'Only the host can clear dice results');
       return;
     }
 
-    // Broadcast clear to all in room
-    io.to(`room:${targetRoomId}`).emit(SOCKET_EVENTS.CLEAR_DICE_RESULTS);
+    io.to(roomChannel(roomId)).emit(SOCKET_EVENTS.CLEAR_DICE_RESULTS);
 
-    logger.info('Dice results cleared:', { 
-      userId: socket.userId, 
+    logger.info('Dice results cleared:', {
+      userId: socket.userId,
       username: socket.username,
-      roomId: targetRoomId
+      roomId
     });
   } catch (error) {
     logger.error('Error clearing dice results:', error);
-    socket.emit(SOCKET_EVENTS.ERROR, { message: 'Failed to clear dice results' });
+    emitError(socket, 'Failed to clear dice results');
   }
 };
 
-export const handleToggleDicePermission = async (socket, io, data) => {
+export const handleToggleDicePermission = async (socket, io, data = {}) => {
   try {
-    const { roomId } = data;
-
-    if (!roomId && !socket.currentRoom) {
-      socket.emit(SOCKET_EVENTS.ERROR, { message: 'Room ID is required' });
+    const roomId = resolveRoomId(socket, data);
+    if (!roomId) {
+      emitError(socket, 'You are not in this room');
       return;
     }
 
-    const targetRoomId = roomId || socket.currentRoom;
-
-    // Verify user is host
-    if (!socket.isAuthenticated) {
-      socket.emit(SOCKET_EVENTS.ERROR, { message: 'Authentication required' });
-      return;
-    }
-
-    const isHost = await roomService.isUserHost(targetRoomId, socket.userId);
-    if (!isHost) {
-      socket.emit(SOCKET_EVENTS.ERROR, { message: 'Only the host can change dice permissions' });
+    if (!(await isSocketHost(socket, roomId))) {
+      emitError(socket, 'Only the host can change dice permissions');
       return;
     }
 
     // Get current config and toggle permission
-    const config = await roomService.getRoomConfig(targetRoomId);
+    const config = await roomService.getRoomConfig(roomId);
     const newPermission = !(config.allowClientDiceRolls !== false); // Default to true if not set
     config.allowClientDiceRolls = newPermission;
 
-    // Save updated config
-    await roomService.updateRoomConfig(targetRoomId, config);
+    await roomService.updateRoomConfig(roomId, config);
 
-    // Broadcast permission change to all in room
-    io.to(`room:${targetRoomId}`).emit(SOCKET_EVENTS.DICE_PERMISSION_CHANGED, {
+    io.to(roomChannel(roomId)).emit(SOCKET_EVENTS.DICE_PERMISSION_CHANGED, {
       allowClientDiceRolls: newPermission
     });
 
-    logger.info('Dice permission toggled:', { 
-      userId: socket.userId, 
+    logger.info('Dice permission toggled:', {
+      userId: socket.userId,
       username: socket.username,
-      roomId: targetRoomId,
+      roomId,
       allowClientDiceRolls: newPermission
     });
   } catch (error) {
     logger.error('Error toggling dice permission:', error);
-    socket.emit(SOCKET_EVENTS.ERROR, { message: 'Failed to toggle dice permission' });
+    emitError(socket, 'Failed to toggle dice permission');
   }
 };
 
-export const handleUpdateDisplayName = async (socket, io, data) => {
+export const handleUpdateDisplayName = async (socket, io, data = {}) => {
   try {
-    const { roomId, newName } = data;
-
-    if (!roomId || !newName) {
-      socket.emit(SOCKET_EVENTS.ERROR, { message: 'Room ID and new name are required' });
+    const roomId = resolveRoomId(socket, data);
+    if (!roomId) {
+      emitError(socket, 'You are not in this room');
       return;
     }
 
-    if (newName.trim().length === 0 || newName.length > 30) {
-      socket.emit(SOCKET_EVENTS.ERROR, { message: 'Name must be between 1 and 30 characters' });
+    // A guest's name is tied to their character
+    if (socket.isGuest) {
+      emitError(socket, 'Guests cannot change their name');
+      return;
+    }
+
+    const newName = typeof data.newName === 'string' ? data.newName.trim() : '';
+    if (newName.length === 0 || newName.length > MAX_DISPLAY_NAME_LENGTH) {
+      emitError(socket, `Name must be between 1 and ${MAX_DISPLAY_NAME_LENGTH} characters`);
       return;
     }
 
     const oldName = socket.username;
-    socket.username = newName.trim();
+    socket.username = newName;
 
-    logger.info('User updated display name:', { 
-      userId: socket.userId, 
-      oldName, 
-      newName: socket.username,
-      roomId 
+    logger.info('User updated display name:', {
+      userId: socket.userId,
+      oldName,
+      newName,
+      roomId
     });
 
-    // Get updated participant list
-    const roomSockets = await io.in(`room:${roomId}`).fetchSockets();
-    const activeSockets = roomSockets.map(s => ({
-      sessionId: s.sessionId,
-      username: s.username,
-      isAuthenticated: s.isAuthenticated,
-      userId: s.userId
-    }));
-    const participants = await roomService.getRoomParticipantsWithAnonymous(roomId, activeSockets);
-
-    // Notify all users in the room about the name change
-    io.to(`room:${roomId}`).emit('user:nameChanged', {
+    io.to(roomChannel(roomId)).emit('user:nameChanged', {
       userId: socket.userId || socket.sessionId,
       oldName,
-      newName: socket.username
+      newName
     });
 
-    // Broadcast updated participants list
-    io.to(`room:${roomId}`).emit('participants:update', { participants });
-
+    await broadcastParticipants(io, roomId);
   } catch (error) {
     logger.error('Update display name error:', error);
-    socket.emit(SOCKET_EVENTS.ERROR, { message: 'Failed to update display name' });
+    emitError(socket, 'Failed to update display name');
   }
 };
 
-export const handleBackgroundUpdate = async (socket, io, data) => {
+export const handleBackgroundUpdate = async (socket, io, data = {}) => {
   try {
-    const { roomId, backgroundImage } = data;
-
-    // Verify user is host
-    if (!socket.isAuthenticated) {
-      socket.emit(SOCKET_EVENTS.ERROR, { message: 'Authentication required' });
+    const roomId = resolveRoomId(socket, data);
+    if (!roomId) {
+      emitError(socket, 'You are not in this room');
       return;
     }
 
-    const isHost = await roomService.isUserHost(roomId, socket.userId);
-    if (!isHost) {
-      socket.emit(SOCKET_EVENTS.ERROR, { message: 'Only the host can update room background' });
+    if (!(await isSocketHost(socket, roomId))) {
+      emitError(socket, 'Only the host can update room background');
       return;
     }
 
-    // Broadcast to all users in room
-    io.to(`room:${roomId}`).emit('room:backgroundUpdate', {
-      backgroundImage
+    const { backgroundImage } = data;
+    const isValidImage = !backgroundImage ||
+      (typeof backgroundImage === 'string' && backgroundImage.startsWith('data:image/'));
+    if (!isValidImage) {
+      emitError(socket, 'Invalid background image');
+      return;
+    }
+
+    io.to(roomChannel(roomId)).emit('room:backgroundUpdate', {
+      backgroundImage: backgroundImage || ''
     });
 
     logger.info('Room background updated:', { roomId, userId: socket.userId });
   } catch (error) {
     logger.error('Background update error:', error);
-    socket.emit(SOCKET_EVENTS.ERROR, { message: 'Failed to update background' });
+    emitError(socket, 'Failed to update background');
   }
 };
 
-export const handlePlayerPositionUpdate = async (socket, io, data) => {
+export const handlePlayerPositionUpdate = async (socket, io, data = {}) => {
   try {
-    const { roomId, sceneId, subsceneId, username, x, y } = data;
+    const roomId = resolveRoomId(socket, data);
+    if (!roomId) {
+      emitError(socket, 'You are not in this room');
+      return;
+    }
 
-    if (!roomId || !sceneId || !subsceneId || !username || x === undefined || y === undefined) {
-      socket.emit(SOCKET_EVENTS.ERROR, { message: 'Invalid position data' });
+    const { sceneId, subsceneId, username, x, y } = data;
+
+    const isValid = isShortString(sceneId, MAX_ID_LENGTH) &&
+      isShortString(subsceneId, MAX_ID_LENGTH) &&
+      isShortString(username, MAX_TOKEN_NAME_LENGTH) &&
+      Number.isFinite(x) &&
+      Number.isFinite(y);
+
+    if (!isValid) {
+      emitError(socket, 'Invalid position data');
+      return;
+    }
+
+    // Players move only their own token; the host moves any
+    if (username !== socket.username && !(await isSocketHost(socket, roomId))) {
+      emitError(socket, 'You can only move your own token');
       return;
     }
 
     // Broadcast to all other users in room (except sender)
-    socket.to(`room:${roomId}`).emit('player:positionUpdate', {
+    socket.to(roomChannel(roomId)).emit('player:positionUpdate', {
       sceneId,
       subsceneId,
       username,
@@ -399,60 +440,57 @@ export const handlePlayerPositionUpdate = async (socket, io, data) => {
     logger.info('Player position updated:', { roomId, username, x, y });
   } catch (error) {
     logger.error('Player position update error:', error);
-    socket.emit(SOCKET_EVENTS.ERROR, { message: 'Failed to update player position' });
+    emitError(socket, 'Failed to update player position');
   }
 };
 
 export const handleDisconnect = async (socket, io) => {
   logger.info('Client disconnected:', { socketId: socket.id, userId: socket.userId });
 
-  // Clean up active room tracking
-  if (socket.currentRoom) {
-    const roomId = socket.currentRoom;
-    if (activeRooms.has(roomId)) {
-      activeRooms.get(roomId).delete(socket.id);
-      if (activeRooms.get(roomId).size === 0) {
-        activeRooms.delete(roomId);
-      }
+  try {
+    if (socket.currentRoom) {
+      const roomId = socket.currentRoom;
+      untrackSocket(roomId, socket.id);
+
+      // Get updated participant list after disconnect
+      const participants = await getRoomParticipants(io, roomId);
+
+      // Notify room that user disconnected (they can reconnect)
+      socket.to(roomChannel(roomId)).emit('user:disconnected', {
+        userId: socket.userId,
+        username: socket.username
+      });
+
+      io.to(roomChannel(roomId)).emit('participants:update', { participants });
     }
-
-    // Get updated participant list after disconnect
-    const roomSockets = await io.in(`room:${roomId}`).fetchSockets();
-    const activeSockets = roomSockets.map(s => ({
-      sessionId: s.sessionId,
-      username: s.username,
-      isAuthenticated: s.isAuthenticated,
-      userId: s.userId
-    }));
-    const participants = await roomService.getRoomParticipantsWithAnonymous(roomId, activeSockets);
-
-    // Notify room that user disconnected (they can reconnect)
-    socket.to(`room:${roomId}`).emit('user:disconnected', {
-      userId: socket.userId,
-      username: socket.username
-    });
-
-    // Broadcast updated participants list to remaining users
-    io.to(`room:${roomId}`).emit('participants:update', { participants });
+  } catch (error) {
+    logger.error('Disconnect handling error:', error);
   }
 };
 
-export const handleSceneChange = async (socket, io, data) => {
+// Loads the room and checks that this socket belongs to its host
+const getRoomIfHost = async (socket, roomId) => {
+  if (!roomId || !socket.isAuthenticated) return null;
+  const room = await roomService.getRoomById(roomId);
+  return room && room.host_id === socket.userId ? room : null;
+};
+
+export const handleSceneChange = async (socket, io, data = {}) => {
   try {
-    const { roomId, sceneId, subsceneId } = data;
-    
+    const roomId = parseRoomId(data.roomId);
+    const { sceneId, subsceneId } = data;
+
     logger.info('Scene change request received:', { roomId, sceneId, subsceneId, userId: socket.userId });
 
-    if (!roomId || !sceneId || !subsceneId) {
-      socket.emit(SOCKET_EVENTS.ERROR, { message: 'Room ID, scene ID, and subscene ID are required' });
+    if (!roomId || !isShortString(sceneId, MAX_ID_LENGTH) || !isShortString(subsceneId, MAX_ID_LENGTH)) {
+      emitError(socket, 'Room ID, scene ID, and subscene ID are required');
       return;
     }
 
-    // Verify user is host
-    const room = await roomService.getRoomById(roomId);
-    if (!room || room.host_id !== socket.userId) {
+    const room = await getRoomIfHost(socket, roomId);
+    if (!room) {
       logger.warn('Non-host attempted to change scene:', { userId: socket.userId, roomId });
-      socket.emit(SOCKET_EVENTS.ERROR, { message: 'Only the host can change scenes' });
+      emitError(socket, 'Only the host can change scenes');
       return;
     }
 
@@ -462,53 +500,40 @@ export const handleSceneChange = async (socket, io, data) => {
     config.currentSubsceneId = subsceneId;
     await roomService.updateRoomConfig(roomId, config);
 
-    // Broadcast to all users in the room (include scenes for availability checking)
-    const roomName = `room:${roomId}`;
-    const socketsInRoom = await io.in(roomName).allSockets();
-    logger.info('Broadcasting scene update to room:', { 
-      roomId, 
-      sceneId, 
-      subsceneId,
-      roomName,
-      socketsInRoom: Array.from(socketsInRoom),
-      totalSockets: socketsInRoom.size
-    });
-    
-    io.to(roomName).emit(SOCKET_EVENTS.SCENE_UPDATE, {
+    // Players only get the scenes they may see
+    await emitPerViewer(io, roomId, room.host_id, SOCKET_EVENTS.SCENE_UPDATE, (viewer) => ({
       sceneId,
       subsceneId,
-      scenes: config.scenes // Include scenes for client-side availability checking
-    });
+      scenes: viewer.isHost ? config.scenes : filterScenesForPlayer(config.scenes)
+    }));
 
     logger.info('Scene changed successfully:', { roomId, sceneId, subsceneId, userId: socket.userId });
   } catch (error) {
     logger.error('Scene change error:', error);
-    socket.emit(SOCKET_EVENTS.ERROR, { message: 'Failed to change scene' });
+    emitError(socket, 'Failed to change scene');
   }
 };
 
-export const handleCurrentSceneUpdate = async (socket, io, data) => {
+export const handleCurrentSceneUpdate = async (socket, io, data = {}) => {
   try {
-    const { roomId, sceneId, subsceneId } = data;
-    
+    const roomId = parseRoomId(data.roomId);
+    const { sceneId, subsceneId } = data;
+
     logger.info('Current scene update request:', { roomId, sceneId, subsceneId, userId: socket.userId });
 
-    if (!roomId || !sceneId || !subsceneId) {
-      socket.emit(SOCKET_EVENTS.ERROR, { message: 'Room ID, scene ID, and subscene ID are required' });
+    if (!roomId || !isShortString(sceneId, MAX_ID_LENGTH) || !isShortString(subsceneId, MAX_ID_LENGTH)) {
+      emitError(socket, 'Room ID, scene ID, and subscene ID are required');
       return;
     }
 
-    // Verify user is host
-    const room = await roomService.getRoomById(roomId);
-    if (!room || room.host_id !== socket.userId) {
+    const room = await getRoomIfHost(socket, roomId);
+    if (!room) {
       logger.warn('Non-host attempted to update current scene:', { userId: socket.userId, roomId });
-      socket.emit(SOCKET_EVENTS.ERROR, { message: 'Only the host can update current scene' });
+      emitError(socket, 'Only the host can update current scene');
       return;
     }
 
-    // Broadcast current scene to all users
-    const roomName = `room:${roomId}`;
-    io.to(roomName).emit(SOCKET_EVENTS.CURRENT_SCENE_UPDATE, {
+    io.to(roomChannel(roomId)).emit(SOCKET_EVENTS.CURRENT_SCENE_UPDATE, {
       sceneId,
       subsceneId
     });
@@ -516,39 +541,38 @@ export const handleCurrentSceneUpdate = async (socket, io, data) => {
     logger.info('Current scene updated:', { roomId, sceneId, subsceneId });
   } catch (error) {
     logger.error('Current scene update error:', error);
-    socket.emit(SOCKET_EVENTS.ERROR, { message: 'Failed to update current scene' });
+    emitError(socket, 'Failed to update current scene');
   }
 };
 
-export const handleSceneListUpdate = async (socket, io, data) => {
+export const handleSceneListUpdate = async (socket, io, data = {}) => {
   try {
-    const { roomId, scenes } = data;
-    
+    const roomId = parseRoomId(data.roomId);
+    const { scenes } = data;
+
     logger.info('Scene list update request:', { roomId, scenesCount: scenes?.length, userId: socket.userId });
 
-    if (!roomId || !scenes) {
-      socket.emit(SOCKET_EVENTS.ERROR, { message: 'Room ID and scenes are required' });
+    if (!roomId || !Array.isArray(scenes)) {
+      emitError(socket, 'Room ID and scenes are required');
       return;
     }
 
-    // Verify user is host
-    const room = await roomService.getRoomById(roomId);
-    if (!room || room.host_id !== socket.userId) {
+    const room = await getRoomIfHost(socket, roomId);
+    if (!room) {
       logger.warn('Non-host attempted to update scene list:', { userId: socket.userId, roomId });
-      socket.emit(SOCKET_EVENTS.ERROR, { message: 'Only the host can update scene list' });
+      emitError(socket, 'Only the host can update scene list');
       return;
     }
 
-    // Broadcast scene list to all users
-    const roomName = `room:${roomId}`;
-    io.to(roomName).emit(SOCKET_EVENTS.SCENE_LIST_UPDATE, {
-      scenes
-    });
+    // Players only get the scenes they may see
+    await emitPerViewer(io, roomId, room.host_id, SOCKET_EVENTS.SCENE_LIST_UPDATE, (viewer) => ({
+      scenes: viewer.isHost ? scenes : filterScenesForPlayer(scenes)
+    }));
 
     logger.info('Scene list updated:', { roomId, scenesCount: scenes.length });
   } catch (error) {
     logger.error('Scene list update error:', error);
-    socket.emit(SOCKET_EVENTS.ERROR, { message: 'Failed to update scene list' });
+    emitError(socket, 'Failed to update scene list');
   }
 };
 

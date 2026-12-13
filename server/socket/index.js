@@ -1,6 +1,6 @@
 import { Server } from 'socket.io';
-import jwt from 'jsonwebtoken';
 import { logger } from '../utils/logger.js';
+import { verifyToken, isGuestPayload } from '../utils/tokens.js';
 import { SOCKET_EVENTS } from '../utils/constants.js';
 import * as socketHandlers from './handlers.js';
 
@@ -21,42 +21,37 @@ export const initializeSocket = (httpServer) => {
     }
   });
 
-  // Socket authentication middleware - now optional for anonymous users
+  // Socket authentication: a registered user's token or a room guest's token
   io.use((socket, next) => {
-    const token = socket.handshake.auth.token;
-    const nickname = socket.handshake.auth.nickname;
+    const token = socket.handshake.auth?.token;
 
-    if (token) {
-      // Authenticated user
-      try {
-        const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    if (!token) {
+      return next(new Error('Authentication token is required'));
+    }
+
+    try {
+      const decoded = verifyToken(token);
+
+      if (isGuestPayload(decoded)) {
+        // Guest: bound to one room and one character
+        socket.userId = null;
+        socket.username = decoded.nickname;
+        socket.isAuthenticated = false;
+        socket.isGuest = true;
+        socket.guestRoomId = decoded.roomId;
+        socket.characterId = decoded.characterId;
+        socket.sessionId = `guest_${decoded.characterId}`;
+      } else {
         socket.userId = decoded.userId;
         socket.username = decoded.username;
         socket.isAuthenticated = true;
-        next();
-      } catch (error) {
-        // If token is expired, fall back to nickname-based access
-        if (error.name === 'TokenExpiredError' && nickname) {
-          logger.warn('Socket token expired, using nickname-based access:', nickname);
-          socket.userId = null;
-          socket.username = nickname;
-          socket.isAuthenticated = false;
-          socket.sessionId = `anon_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
-          next();
-        } else {
-          logger.error('Socket authentication failed:', error);
-          next(new Error('Invalid token'));
-        }
+        socket.isGuest = false;
       }
-    } else if (nickname) {
-      // Anonymous user with nickname
-      socket.userId = null;
-      socket.username = nickname;
-      socket.isAuthenticated = false;
-      socket.sessionId = `anon_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+
       next();
-    } else {
-      next(new Error('Either token or nickname is required'));
+    } catch (error) {
+      logger.error('Socket authentication failed:', error);
+      next(new Error('Invalid token'));
     }
   });
 

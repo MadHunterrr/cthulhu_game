@@ -31,20 +31,19 @@ class SocketClient {
     });
   }
 
-  connectAnonymous(nickname) {
+  // Guests connect with the guest token issued when they joined the room
+  connectGuest(guestToken) {
     if (this.socket) {
       this.socket.disconnect();
     }
 
-    console.log('Connecting socket anonymously as:', nickname);
     this.socket = io(SOCKET_URL, {
-      auth: { nickname }
+      auth: { token: guestToken }
     });
 
     this.socket.on('connect', () => {
       this.connected = true;
-      console.log('Socket connected anonymously as', nickname);
-      console.log('Socket ID:', this.socket.id);
+      console.log('Socket connected as guest, socket ID:', this.socket.id);
     });
 
     this.socket.on('disconnect', () => {

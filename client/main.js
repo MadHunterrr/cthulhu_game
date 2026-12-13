@@ -4,6 +4,7 @@ import { i18n } from './i18n.js';
 import { roomEditor } from './roomEditor.js';
 import { characterSheet } from './characterSheet.js';
 import { worldManager } from './worldManager.js';
+import { escapeHtml } from './utils.js';
 
 // State
 let currentUser = null;
@@ -11,6 +12,7 @@ let currentRoom = null;
 let token = null;
 let isAnonymous = false;
 let anonymousNickname = null;
+let guestCharacterId = null;
 
 // DOM Elements
 const quickJoinSection = document.getElementById('quick-join-section');
@@ -86,24 +88,30 @@ async function handleQuickJoin() {
     return;
   }
 
+  // The guest token proves this browser owns the character with this nickname
+  const guestTokenKey = `guestToken:${roomKey}:${nickname}`;
+
   try {
-    // Get room info without authentication
-    const response = await api.getRoomByKey(roomKey);
-    
-    if (!response.room || !response.room.unique_key) {
+    const response = await api.joinAsGuest(roomKey, nickname, localStorage.getItem(guestTokenKey));
+
+    if (!response.room || !response.room.unique_key || !response.guestToken) {
       showMessage(i18n.t('messages.invalidRoomData'), 'error');
       return;
     }
-    
+
+    localStorage.setItem(guestTokenKey, response.guestToken);
+    api.setToken(response.guestToken);
+
     isAnonymous = true;
     anonymousNickname = nickname;
+    guestCharacterId = response.character?.id ?? null;
     currentRoom = response.room;
 
     // Show room view first with initial data
     showRoomViewAnonymous();
 
-    // Connect as anonymous user and wait for connection
-    socket.connectAnonymous(nickname);
+    // Connect as guest and wait for connection
+    socket.connectGuest(response.guestToken);
     
     // Listen for connection before joining
     socket.socket.once('connect', () => {
@@ -117,7 +125,11 @@ async function handleQuickJoin() {
     });
     
   } catch (error) {
-    showMessage(error.message || i18n.t('messages.failedToJoinRoom'), 'error');  }
+    const message = error.code === 'NICKNAME_TAKEN'
+      ? i18n.t('messages.nicknameTaken')
+      : (error.message || i18n.t('messages.failedToJoinRoom'));
+    showMessage(message, 'error');
+  }
 }
 
 // Auth listeners
@@ -253,8 +265,8 @@ async function loadRooms() {
       const roomEl = document.createElement('div');
       roomEl.className = 'room-item';
       roomEl.innerHTML = `
-        <span>${room.name}</span>
-        <button class="join-room-btn" data-room-id="${room.id}">Join</button>
+        <span>${escapeHtml(room.name)}</span>
+        <button class="join-room-btn" data-room-id="${escapeHtml(room.id)}">Join</button>
       `;
       
       // Add listener directly to avoid memory leaks
@@ -294,8 +306,10 @@ function handleLeaveRoom() {
     
     if (isAnonymous) {
       socket.disconnect();
+      api.setToken(null);
       isAnonymous = false;
       anonymousNickname = null;
+      guestCharacterId = null;
       // Restore header visibility
       document.querySelector('header').style.display = 'flex';
       quickJoinSection.classList.remove('hidden');
@@ -420,7 +434,7 @@ function setupSocketListeners() {
       roomEditor.init(data.room, false, data.config);
       roomEditor.setParticipants(data.participants);
       roomEditor.setCurrentUsername(displayName);
-      characterSheet.init(data.room, false, null, displayName);
+      characterSheet.init(data.room, false, null, displayName, guestCharacterId);
       if (charactersTab) charactersTab.style.display = 'block';
     } else if (currentUser && data.room.host_id === currentUser.id) {
       // Authenticated host
@@ -652,7 +666,7 @@ function updateParticipants(participants) {
                       participant.role === 'player' ? '🎮' : '👤';
     
     li.innerHTML = `
-      <span class="participant-name">${participant.username}</span>
+      <span class="participant-name">${escapeHtml(participant.username)}</span>
       <span class="participant-role ${roleClass}">${roleLabel}</span>
     `;
     list.appendChild(li);

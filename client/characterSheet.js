@@ -2,6 +2,7 @@
 import { api } from './api.js';
 import { i18n } from './i18n.js';
 import { socket as socketClient } from './socket.js';
+import { escapeHtml as esc, safeImageUrl } from './utils.js';
 
 class CharacterSheet {
   constructor() {
@@ -13,24 +14,37 @@ class CharacterSheet {
     this.collapsedSections = {}; // Track collapsed state per character: {characterId: {sectionName: true/false}}
   }
 
-  init(room, isHost, currentUser, displayName) {
+  // ownCharacterId: for guests, the character their guest token owns
+  init(room, isHost, currentUser, displayName, ownCharacterId = null) {
     this.currentRoom = room;
     this.isHost = isHost;
     this.currentUser = currentUser;
     this.displayName = displayName; // For anonymous users
-    
+    this.ownCharacterId = ownCharacterId;
+
     this.setupEventListeners();
-    this.loadCharacters();
-    
+    const charactersLoaded = this.loadCharacters();
+
     // Auto-create player character for authenticated non-host users
     if (!isHost && currentUser) {
       this.ensurePlayerCharacter();
     }
-    
-    // Auto-create character for anonymous users based on display name
-    if (!isHost && !currentUser && displayName) {
-      this.ensureAnonymousCharacter();
+
+    // Guests get their character when they join; select it once loaded
+    if (!isHost && !currentUser && ownCharacterId) {
+      charactersLoaded.then(() => {
+        if (!this.selectedCharacterId && this.characters.has(ownCharacterId)) {
+          this.selectCharacter(ownCharacterId);
+        }
+      });
     }
+  }
+
+  isOwnCharacter(character) {
+    if (this.currentUser) {
+      return character.user_id === this.currentUser.id;
+    }
+    return this.ownCharacterId !== null && character.id === this.ownCharacterId;
   }
 
   setupEventListeners() {
@@ -135,39 +149,16 @@ class CharacterSheet {
     }
   }
 
-  async ensureAnonymousCharacter() {
-    try {
-      const response = await api.getOrCreateAnonymousCharacter(this.currentRoom.id, this.displayName);
-      if (response.character) {
-        this.characters.set(response.character.id, response.character);
-        this.renderCharacterList();
-        
-        // Auto-select the anonymous user's character
-        if (!this.selectedCharacterId) {
-          this.selectCharacter(response.character.id);
-        }
-      }
-    } catch (error) {
-      console.error('Failed to ensure anonymous character:', error);
-    }
-  }
-
   renderCharacterList() {
     const container = document.getElementById('character-list');
     if (!container) return;
 
     container.innerHTML = '';
 
-    // Filter characters based on permissions
-    const charactersToShow = Array.from(this.characters.values()).filter(char => {
-      if (this.isHost) return true; // Host sees all (players and NPCs)
-      if (this.currentUser) {
-        return char.user_id === this.currentUser.id; // Authenticated user sees only their own
-      } else {
-        // Anonymous user sees only their character (matched by display name)
-        return char.character_data?.investigatorInfo?.name === this.displayName;
-      }
-    });
+    // Host sees all (players and NPCs); players see only their own
+    const charactersToShow = Array.from(this.characters.values()).filter(char =>
+      this.isHost || this.isOwnCharacter(char)
+    );
 
     if (charactersToShow.length === 0) {
       const emptyMsg = document.createElement('p');
@@ -198,17 +189,18 @@ class CharacterSheet {
       const characterData = char.character_data || {};
       const name = characterData.investigatorInfo?.name || i18n.t('room.unnamedCharacter');
       const occupation = characterData.investigatorInfo?.occupation || '';
+      const portrait = safeImageUrl(characterData.investigatorInfo?.portrait);
       const typeLabel = char.character_type === 'npc' ? ' (NPC)' : '';
 
       charItem.innerHTML = `
         <div class="character-avatar">
-          ${characterData.investigatorInfo?.portrait 
-            ? `<img src="${characterData.investigatorInfo.portrait}" alt="${name}" />` 
+          ${portrait
+            ? `<img src="${esc(portrait)}" alt="${esc(name)}" />`
             : '<div class="avatar-placeholder">👤</div>'}
         </div>
         <div class="character-info">
-          <div class="character-name">${name}${typeLabel}</div>
-          ${occupation ? `<div class="character-occupation">${occupation}</div>` : ''}
+          <div class="character-name">${esc(name)}${typeLabel}</div>
+          ${occupation ? `<div class="character-occupation">${esc(occupation)}</div>` : ''}
         </div>
       `;
 
@@ -283,24 +275,24 @@ class CharacterSheet {
     const character = Array.from(this.characters.values()).find(c => c.id === characterId);
     if (!character) return;
 
-    const canEdit = this.isHost || character.user_id === this.currentUser?.id || 
-                    (!this.currentUser && character.character_data?.investigatorInfo?.name === this.displayName);
+    const canEdit = this.isHost || this.isOwnCharacter(character);
     const data = character.character_data || {};
-    
-    // Host can edit any character name, players cannot edit their own name (it's their nickname)
-    const canEditName = this.isHost || (!this.currentUser && character.character_data?.investigatorInfo?.name === this.displayName);
+    const portrait = safeImageUrl(data.investigatorInfo?.portrait);
+
+    // Only the host can rename characters: a player's name is their identity in the room
+    const canEditName = this.isHost;
 
     container.innerHTML = `
       <div class="character-sheet">
         <div class="character-header">
           <div class="portrait-upload">
-            ${data.investigatorInfo?.portrait 
-              ? `<img src="${data.investigatorInfo.portrait}" alt="Portrait" class="character-portrait" />` 
+            ${portrait
+              ? `<img src="${esc(portrait)}" alt="Portrait" class="character-portrait" />`
               : '<div class="portrait-placeholder">📷</div>'}
             ${canEdit ? '<button class="upload-portrait-btn" data-i18n="room.uploadPortrait">Upload Portrait</button>' : ''}
           </div>
           <div class="character-basic-info">
-            <input type="text" class="char-name-input" value="${data.investigatorInfo?.name || ''}" 
+            <input type="text" class="char-name-input" value="${esc(data.investigatorInfo?.name || '')}"
               placeholder="${i18n.t('room.characterName')}" ${!canEdit ? 'readonly' : (!canEditName ? 'readonly' : '')} />
             <div class="character-actions">
               ${canEdit ? '<button class="save-character-btn primary-btn">' + i18n.t('room.saveCharacter') + '</button>' : ''}
@@ -309,28 +301,28 @@ class CharacterSheet {
             <div class="char-info-grid">
               <div class="char-field">
                 <label>${i18n.t('room.occupation')}</label>
-                <input type="text" data-info="occupation" value="${data.investigatorInfo?.occupation || ''}" ${canEdit ? '' : 'readonly'} />
+                <input type="text" data-info="occupation" value="${esc(data.investigatorInfo?.occupation || '')}" ${canEdit ? '' : 'readonly'} />
               </div>
               <div class="char-field">
                 <label>${i18n.t('room.age')}</label>
-                <input type="number" data-info="age" value="${data.investigatorInfo?.age || 0}" ${canEdit ? '' : 'readonly'} />
+                <input type="number" data-info="age" value="${esc(data.investigatorInfo?.age || 0)}" ${canEdit ? '' : 'readonly'} />
               </div>
               <div class="char-field">
                 <label>${i18n.t('room.sex')}</label>
-                <input type="text" data-info="sex" value="${data.investigatorInfo?.sex || ''}" ${canEdit ? '' : 'readonly'} />
+                <input type="text" data-info="sex" value="${esc(data.investigatorInfo?.sex || '')}" ${canEdit ? '' : 'readonly'} />
               </div>
               <div class="char-field">
                 <label>${i18n.t('room.residence')}</label>
-                <input type="text" data-info="residence" value="${data.investigatorInfo?.residence || ''}" ${canEdit ? '' : 'readonly'} />
+                <input type="text" data-info="residence" value="${esc(data.investigatorInfo?.residence || '')}" ${canEdit ? '' : 'readonly'} />
               </div>
               <div class="char-field">
                 <label>${i18n.t('room.birthplace')}</label>
-                <input type="text" data-info="birthplace" value="${data.investigatorInfo?.birthplace || ''}" ${canEdit ? '' : 'readonly'} />
+                <input type="text" data-info="birthplace" value="${esc(data.investigatorInfo?.birthplace || '')}" ${canEdit ? '' : 'readonly'} />
               </div>
               ${this.isHost ? `
               <div class="char-field">
                 <label>${i18n.t('room.status')}</label>
-                <input type="text" data-info="status" value="${data.investigatorInfo?.status || 'alive'}" />
+                <input type="text" data-info="status" value="${esc(data.investigatorInfo?.status || 'alive')}" />
               </div>
               ` : ''}
             </div>
@@ -457,9 +449,9 @@ class CharacterSheet {
       return `
         <div class="characteristic-item">
           <label>${i18n.t(`room.char_${char}`)}</label>
-          <input type="number" data-char="${char}" data-field="value" value="${charData.value || 50}" ${canEdit ? '' : 'readonly'} />
-          <input type="number" data-char="${char}" data-field="half" value="${half}" readonly />
-          <input type="number" data-char="${char}" data-field="fifth" value="${fifth}" readonly />
+          <input type="number" data-char="${char}" data-field="value" value="${esc(charData.value || 50)}" ${canEdit ? '' : 'readonly'} />
+          <input type="number" data-char="${char}" data-field="half" value="${esc(half)}" readonly />
+          <input type="number" data-char="${char}" data-field="fifth" value="${esc(fifth)}" readonly />
         </div>
       `;
     }).join('');
@@ -474,40 +466,40 @@ class CharacterSheet {
     return `
       <div class="derived-item">
         <label>${i18n.t('room.hitPoints')}</label>
-        <input type="number" data-derived="hp-current" value="${hp.current}" ${canEdit ? '' : 'readonly'} />
+        <input type="number" data-derived="hp-current" value="${esc(hp.current)}" ${canEdit ? '' : 'readonly'} />
         <span>/</span>
-        <input type="number" data-derived="hp-max" value="${hp.maximum}" ${canEdit ? '' : 'readonly'} />
+        <input type="number" data-derived="hp-max" value="${esc(hp.maximum)}" ${canEdit ? '' : 'readonly'} />
       </div>
       <div class="derived-item">
         <label>${i18n.t('room.sanity')}</label>
-        <input type="number" data-derived="sanity-current" value="${sanity.current}" ${canEdit ? '' : 'readonly'} />
+        <input type="number" data-derived="sanity-current" value="${esc(sanity.current)}" ${canEdit ? '' : 'readonly'} />
         <span>/</span>
-        <input type="number" data-derived="sanity-max" value="${sanity.maximum}" ${canEdit ? '' : 'readonly'} />
-        <span class="derived-note">(Start: ${sanity.startingValue})</span>
+        <input type="number" data-derived="sanity-max" value="${esc(sanity.maximum)}" ${canEdit ? '' : 'readonly'} />
+        <span class="derived-note">(Start: ${esc(sanity.startingValue)})</span>
       </div>
       <div class="derived-item">
         <label>${i18n.t('room.magic')}</label>
-        <input type="number" data-derived="mp-current" value="${mp.current}" ${canEdit ? '' : 'readonly'} />
+        <input type="number" data-derived="mp-current" value="${esc(mp.current)}" ${canEdit ? '' : 'readonly'} />
         <span>/</span>
-        <input type="number" data-derived="mp-max" value="${mp.maximum}" ${canEdit ? '' : 'readonly'} />
+        <input type="number" data-derived="mp-max" value="${esc(mp.maximum)}" ${canEdit ? '' : 'readonly'} />
       </div>
       <div class="derived-item">
         <label>${i18n.t('room.luck')}</label>
-        <input type="number" data-derived="luck-current" value="${luck.current}" ${canEdit ? '' : 'readonly'} />
+        <input type="number" data-derived="luck-current" value="${esc(luck.current)}" ${canEdit ? '' : 'readonly'} />
         <span>/</span>
-        <input type="number" data-derived="luck-max" value="${luck.maximum}" ${canEdit ? '' : 'readonly'} />
+        <input type="number" data-derived="luck-max" value="${esc(luck.maximum)}" ${canEdit ? '' : 'readonly'} />
       </div>
       <div class="derived-item">
         <label>${i18n.t('room.movementRate')}</label>
-        <input type="number" data-derived="movement" value="${derived.movementRate || 8}" ${canEdit ? '' : 'readonly'} />
+        <input type="number" data-derived="movement" value="${esc(derived.movementRate || 8)}" ${canEdit ? '' : 'readonly'} />
       </div>
       <div class="derived-item">
         <label>${i18n.t('room.build')}</label>
-        <input type="number" data-derived="build" value="${derived.build || 0}" ${canEdit ? '' : 'readonly'} />
+        <input type="number" data-derived="build" value="${esc(derived.build || 0)}" ${canEdit ? '' : 'readonly'} />
       </div>
       <div class="derived-item">
         <label>${i18n.t('room.damageBonus')}</label>
-        <input type="text" data-derived="damage-bonus" value="${derived.damageBonus || '0'}" ${canEdit ? '' : 'readonly'} />
+        <input type="text" data-derived="damage-bonus" value="${esc(derived.damageBonus || '0')}" ${canEdit ? '' : 'readonly'} />
       </div>
     `;
   }
@@ -518,7 +510,10 @@ class CharacterSheet {
     // Sort skills alphabetically by skill name
     skillEntries.sort((a, b) => a[0].localeCompare(b[0]));
     
-    return skillEntries.map(([skillName, skillData]) => {
+    return skillEntries.map(([rawSkillName, skillData]) => {
+      // Skill names are object keys from the character data, so escape them too
+      const skillName = esc(rawSkillName);
+
       // Handle array skills (like artCraft, fighting, firearms, etc.)
       if (Array.isArray(skillData)) {
         const skillsHtml = skillData.map((skill, index) => {
@@ -528,25 +523,25 @@ class CharacterSheet {
           return `
             <div class="skill-item skill-array-item" data-skill-array="${skillName}" data-index="${index}">
               <div class="skill-checkbox-group">
-                <input type="checkbox" data-skill="${skillName}" data-index="${index}" data-field="checked" 
+                <input type="checkbox" data-skill="${skillName}" data-index="${index}" data-field="checked"
                   ${skill.checked ? 'checked' : ''} ${canEdit ? '' : 'disabled'} />
                 ${canEdit ? `<button class="remove-skill-btn" data-skill="${skillName}" data-index="${index}">−</button>` : ''}
               </div>
               <label>${skillName}:</label>
-              <input type="text" class="skill-specialty" data-skill="${skillName}" data-index="${index}" data-field="specialty" 
-                value="${specialty}" placeholder="${i18n.t('room.specialtyName')}" ${canEdit ? '' : 'readonly'} />
+              <input type="text" class="skill-specialty" data-skill="${skillName}" data-index="${index}" data-field="specialty"
+                value="${esc(specialty)}" placeholder="${i18n.t('room.specialtyName')}" ${canEdit ? '' : 'readonly'} />
               <div class="skill-values">
-                <input type="number" data-skill="${skillName}" data-index="${index}" data-field="value" 
-                  value="${skill.value || 0}" ${canEdit ? '' : 'readonly'} />
-                <input type="number" data-skill="${skillName}" data-index="${index}" data-field="half" 
-                  value="${half}" readonly />
-                <input type="number" data-skill="${skillName}" data-index="${index}" data-field="fifth" 
-                  value="${fifth}" readonly />
+                <input type="number" data-skill="${skillName}" data-index="${index}" data-field="value"
+                  value="${esc(skill.value || 0)}" ${canEdit ? '' : 'readonly'} />
+                <input type="number" data-skill="${skillName}" data-index="${index}" data-field="half"
+                  value="${esc(half)}" readonly />
+                <input type="number" data-skill="${skillName}" data-index="${index}" data-field="fifth"
+                  value="${esc(fifth)}" readonly />
               </div>
             </div>
           `;
         }).join('');
-        
+
         return `
           <div class="skill-array-group">
             ${skillsHtml}
@@ -554,22 +549,22 @@ class CharacterSheet {
           </div>
         `;
       }
-      
+
       // Handle simple skills
       const half = skillData.half || Math.floor(skillData.value / 2);
       const fifth = skillData.fifth || Math.floor(skillData.value / 5);
       return `
         <div class="skill-item">
-          <input type="checkbox" data-skill="${skillName}" data-field="checked" 
+          <input type="checkbox" data-skill="${skillName}" data-field="checked"
             ${skillData.checked ? 'checked' : ''} ${canEdit ? '' : 'disabled'} />
           <label>${skillName}</label>
           <div class="skill-values">
-            <input type="number" data-skill="${skillName}" data-field="value" 
-              value="${skillData.value || 0}" ${canEdit ? '' : 'readonly'} />
-            <input type="number" data-skill="${skillName}" data-field="half" 
-              value="${half}" readonly />
-            <input type="number" data-skill="${skillName}" data-field="fifth" 
-              value="${fifth}" readonly />
+            <input type="number" data-skill="${skillName}" data-field="value"
+              value="${esc(skillData.value || 0)}" ${canEdit ? '' : 'readonly'} />
+            <input type="number" data-skill="${skillName}" data-field="half"
+              value="${esc(half)}" readonly />
+            <input type="number" data-skill="${skillName}" data-field="fifth"
+              value="${esc(fifth)}" readonly />
           </div>
         </div>
       `;
@@ -593,13 +588,13 @@ class CharacterSheet {
         </div>
         ${weapons.map((weapon, index) => `
           <div class="weapon-item">
-            <input type="text" data-combat="weapon-name" data-index="${index}" value="${weapon.name || ''}" placeholder="${i18n.t('room.weaponPlaceholder')}" ${canEdit ? '' : 'readonly'} />
-            <input type="text" data-combat="weapon-skill" data-index="${index}" value="${weapon.skill || ''}" placeholder="${i18n.t('room.skillPlaceholder')}" ${canEdit ? '' : 'readonly'} />
-            <input type="text" data-combat="weapon-damage" data-index="${index}" value="${weapon.damage || ''}" placeholder="${i18n.t('room.damagePlaceholder')}" ${canEdit ? '' : 'readonly'} />
-            <input type="text" data-combat="weapon-range" data-index="${index}" value="${weapon.range || ''}" placeholder="${i18n.t('room.rangePlaceholder')}" ${canEdit ? '' : 'readonly'} />
-            <input type="number" data-combat="weapon-attacks" data-index="${index}" value="${weapon.attacks || 1}" placeholder="${i18n.t('room.attacksPlaceholder')}" ${canEdit ? '' : 'readonly'} />
-            <input type="text" data-combat="weapon-ammo" data-index="${index}" value="${weapon.ammo || ''}" placeholder="${i18n.t('room.ammoPlaceholder')}" ${canEdit ? '' : 'readonly'} />
-            <input type="text" data-combat="weapon-malfunction" data-index="${index}" value="${weapon.malfunction || ''}" placeholder="${i18n.t('room.malfunctionPlaceholder')}" ${canEdit ? '' : 'readonly'} />
+            <input type="text" data-combat="weapon-name" data-index="${index}" value="${esc(weapon.name || '')}" placeholder="${i18n.t('room.weaponPlaceholder')}" ${canEdit ? '' : 'readonly'} />
+            <input type="text" data-combat="weapon-skill" data-index="${index}" value="${esc(weapon.skill || '')}" placeholder="${i18n.t('room.skillPlaceholder')}" ${canEdit ? '' : 'readonly'} />
+            <input type="text" data-combat="weapon-damage" data-index="${index}" value="${esc(weapon.damage || '')}" placeholder="${i18n.t('room.damagePlaceholder')}" ${canEdit ? '' : 'readonly'} />
+            <input type="text" data-combat="weapon-range" data-index="${index}" value="${esc(weapon.range || '')}" placeholder="${i18n.t('room.rangePlaceholder')}" ${canEdit ? '' : 'readonly'} />
+            <input type="number" data-combat="weapon-attacks" data-index="${index}" value="${esc(weapon.attacks || 1)}" placeholder="${i18n.t('room.attacksPlaceholder')}" ${canEdit ? '' : 'readonly'} />
+            <input type="text" data-combat="weapon-ammo" data-index="${index}" value="${esc(weapon.ammo || '')}" placeholder="${i18n.t('room.ammoPlaceholder')}" ${canEdit ? '' : 'readonly'} />
+            <input type="text" data-combat="weapon-malfunction" data-index="${index}" value="${esc(weapon.malfunction || '')}" placeholder="${i18n.t('room.malfunctionPlaceholder')}" ${canEdit ? '' : 'readonly'} />
             ${canEdit ? `<button class="remove-weapon-btn" data-index="${index}">−</button>` : ''}
           </div>
         `).join('')}
@@ -607,9 +602,9 @@ class CharacterSheet {
       </div>
       <div class="combat-armor">
         <label>${i18n.t('room.armorRating')}:</label>
-        <input type="number" data-combat="armor-rating" value="${combat.armorRating || 0}" ${canEdit ? '' : 'readonly'} />
+        <input type="number" data-combat="armor-rating" value="${esc(combat.armorRating || 0)}" ${canEdit ? '' : 'readonly'} />
         <label>${i18n.t('room.armorDescription')}:</label>
-        <input type="text" data-combat="armor-desc" value="${combat.armorDescription || i18n.t('messages.armorNone')}" ${canEdit ? '' : 'readonly'} />
+        <input type="text" data-combat="armor-desc" value="${esc(combat.armorDescription || i18n.t('messages.armorNone'))}" ${canEdit ? '' : 'readonly'} />
       </div>
     `;
   }
@@ -621,27 +616,27 @@ class CharacterSheet {
     return `
       <div class="backstory-field">
         <label>${i18n.t('room.personalDescription')}:</label>
-        <textarea data-backstory="personal-desc" ${canEdit ? '' : 'readonly'}>${personal.description || ''}</textarea>
+        <textarea data-backstory="personal-desc" ${canEdit ? '' : 'readonly'}>${esc(personal.description || '')}</textarea>
         <label>${i18n.t('room.traitsIdeology')}:</label>
-        <textarea data-backstory="personal-traits" ${canEdit ? '' : 'readonly'}>${personal.traitsIdeology || ''}</textarea>
+        <textarea data-backstory="personal-traits" ${canEdit ? '' : 'readonly'}>${esc(personal.traitsIdeology || '')}</textarea>
       </div>
       <div class="backstory-field">
         <label>${i18n.t('room.significantPeople')}:</label>
-        <textarea data-backstory="significant-people" ${canEdit ? '' : 'readonly'}>${backstory.significantPeople || ''}</textarea>
+        <textarea data-backstory="significant-people" ${canEdit ? '' : 'readonly'}>${esc(backstory.significantPeople || '')}</textarea>
       </div>
       <div class="backstory-field">
         <label>${i18n.t('room.meaningfulLocations')}:</label>
-        <textarea data-backstory="meaningful-locations" ${canEdit ? '' : 'readonly'}>${backstory.meaningfulLocations || ''}</textarea>
+        <textarea data-backstory="meaningful-locations" ${canEdit ? '' : 'readonly'}>${esc(backstory.meaningfulLocations || '')}</textarea>
       </div>
       <div class="backstory-field">
         <label>${i18n.t('room.treasuredPossessions')}:</label>
-        <textarea data-backstory="treasured-possessions" ${canEdit ? '' : 'readonly'}>${backstory.treasuredPossessions || ''}</textarea>
+        <textarea data-backstory="treasured-possessions" ${canEdit ? '' : 'readonly'}>${esc(backstory.treasuredPossessions || '')}</textarea>
       </div>
       <div class="backstory-field">
         <label>${i18n.t('room.physicalInjuries')}:</label>
-        <textarea data-backstory="injuries-physical" ${canEdit ? '' : 'readonly'}>${injuries.physical || ''}</textarea>
+        <textarea data-backstory="injuries-physical" ${canEdit ? '' : 'readonly'}>${esc(injuries.physical || '')}</textarea>
         <label>${i18n.t('room.mentalScars')}:</label>
-        <textarea data-backstory="injuries-mental" ${canEdit ? '' : 'readonly'}>${injuries.mental || ''}</textarea>
+        <textarea data-backstory="injuries-mental" ${canEdit ? '' : 'readonly'}>${esc(injuries.mental || '')}</textarea>
       </div>
     `;
   }
@@ -660,9 +655,9 @@ class CharacterSheet {
         </div>
         ${gear.map((item, index) => `
           <div class="gear-item">
-            <input type="text" data-gear="item" data-index="${index}" value="${item.item || ''}" placeholder="${i18n.t('room.itemName')}" ${canEdit ? '' : 'readonly'} />
-            <input type="number" data-gear="quantity" data-index="${index}" value="${item.quantity || 1}" min="1" ${canEdit ? '' : 'readonly'} />
-            <input type="text" data-gear="notes" data-index="${index}" value="${item.notes || ''}" placeholder="${i18n.t('room.notes')}" ${canEdit ? '' : 'readonly'} />
+            <input type="text" data-gear="item" data-index="${index}" value="${esc(item.item || '')}" placeholder="${i18n.t('room.itemName')}" ${canEdit ? '' : 'readonly'} />
+            <input type="number" data-gear="quantity" data-index="${index}" value="${esc(item.quantity || 1)}" min="1" ${canEdit ? '' : 'readonly'} />
+            <input type="text" data-gear="notes" data-index="${index}" value="${esc(item.notes || '')}" placeholder="${i18n.t('room.notes')}" ${canEdit ? '' : 'readonly'} />
             ${canEdit ? `<button class="remove-gear-btn" data-index="${index}">−</button>` : ''}
           </div>
         `).join('')}
@@ -672,17 +667,17 @@ class CharacterSheet {
         <div class="possessions-money">
           <div class="possession-input-group">
             <label>${i18n.t('room.spendingLevel')}:</label>
-            <input type="text" data-possessions="spending" value="${possessions.spendingLevel || ''}" ${canEdit ? '' : 'readonly'} />
+            <input type="text" data-possessions="spending" value="${esc(possessions.spendingLevel || '')}" ${canEdit ? '' : 'readonly'} />
           </div>
           <div class="possession-input-group">
             <label>${i18n.t('room.cash')}:</label>
-            <input type="number" data-possessions="cash" value="${possessions.cash || 0}" ${canEdit ? '' : 'readonly'} />
+            <input type="number" data-possessions="cash" value="${esc(possessions.cash || 0)}" ${canEdit ? '' : 'readonly'} />
           </div>
         </div>
       </div>
       <div class="possessions-assets">
         <h4>${i18n.t('room.assetsProperty')}</h4>
-        <textarea data-possessions="assets" placeholder="${i18n.t('room.assetsPlaceholder')}" ${canEdit ? '' : 'readonly'}>${possessions.assets || ''}</textarea>
+        <textarea data-possessions="assets" placeholder="${i18n.t('room.assetsPlaceholder')}" ${canEdit ? '' : 'readonly'}>${esc(possessions.assets || '')}</textarea>
       </div>
     `;
   }
@@ -690,9 +685,9 @@ class CharacterSheet {
   renderFellowInvestigators(investigators = [], canEdit) {
     const investigatorsHtml = investigators.map((inv, index) => `
       <div class="investigator-item">
-        <input type="text" data-investigator="name" data-index="${index}" value="${inv.name || ''}" placeholder="${i18n.t('room.name')}" ${canEdit ? '' : 'readonly'} />
-        <input type="text" data-investigator="relationship" data-index="${index}" value="${inv.relationship || ''}" placeholder="${i18n.t('room.relationship')}" ${canEdit ? '' : 'readonly'} />
-        <textarea data-investigator="notes" data-index="${index}" placeholder="${i18n.t('room.notes')}" ${canEdit ? '' : 'readonly'}>${inv.notes || ''}</textarea>
+        <input type="text" data-investigator="name" data-index="${index}" value="${esc(inv.name || '')}" placeholder="${i18n.t('room.name')}" ${canEdit ? '' : 'readonly'} />
+        <input type="text" data-investigator="relationship" data-index="${index}" value="${esc(inv.relationship || '')}" placeholder="${i18n.t('room.relationship')}" ${canEdit ? '' : 'readonly'} />
+        <textarea data-investigator="notes" data-index="${index}" placeholder="${i18n.t('room.notes')}" ${canEdit ? '' : 'readonly'}>${esc(inv.notes || '')}</textarea>
         ${canEdit ? `<button class="remove-investigator-btn" data-index="${index}">−</button>` : ''}
       </div>
     `).join('');
@@ -706,11 +701,11 @@ class CharacterSheet {
   renderEncounters(encounters = [], canEdit) {
     const encountersHtml = encounters.map((enc, index) => `
       <div class="encounter-item">
-        <input type="text" data-encounter="name" data-index="${index}" value="${enc.name || ''}" placeholder="${i18n.t('room.name')}" ${canEdit ? '' : 'readonly'} />
-        <input type="text" data-encounter="date" data-index="${index}" value="${enc.date || ''}" placeholder="${i18n.t('room.date')}" ${canEdit ? '' : 'readonly'} />
-        <input type="text" data-encounter="location" data-index="${index}" value="${enc.location || ''}" placeholder="${i18n.t('room.location')}" ${canEdit ? '' : 'readonly'} />
-        <input type="text" data-encounter="outcome" data-index="${index}" value="${enc.outcome || ''}" placeholder="${i18n.t('room.outcome')}" ${canEdit ? '' : 'readonly'} />
-        <textarea data-encounter="notes" data-index="${index}" placeholder="${i18n.t('room.notes')}" ${canEdit ? '' : 'readonly'}>${enc.notes || ''}</textarea>
+        <input type="text" data-encounter="name" data-index="${index}" value="${esc(enc.name || '')}" placeholder="${i18n.t('room.name')}" ${canEdit ? '' : 'readonly'} />
+        <input type="text" data-encounter="date" data-index="${index}" value="${esc(enc.date || '')}" placeholder="${i18n.t('room.date')}" ${canEdit ? '' : 'readonly'} />
+        <input type="text" data-encounter="location" data-index="${index}" value="${esc(enc.location || '')}" placeholder="${i18n.t('room.location')}" ${canEdit ? '' : 'readonly'} />
+        <input type="text" data-encounter="outcome" data-index="${index}" value="${esc(enc.outcome || '')}" placeholder="${i18n.t('room.outcome')}" ${canEdit ? '' : 'readonly'} />
+        <textarea data-encounter="notes" data-index="${index}" placeholder="${i18n.t('room.notes')}" ${canEdit ? '' : 'readonly'}>${esc(enc.notes || '')}</textarea>
         ${canEdit ? `<button class="remove-encounter-btn" data-index="${index}">−</button>` : ''}
       </div>
     `).join('');
@@ -730,7 +725,7 @@ class CharacterSheet {
           placeholder="${i18n.t('room.phobiaPlaceholder')}" 
           rows="4"
           ${canEdit ? '' : 'readonly'}
-        >${phobias || ''}</textarea>
+        >${esc(phobias || '')}</textarea>
       </div>
     `;
   }
@@ -739,16 +734,16 @@ class CharacterSheet {
     if (!tomes.length) return '<p>No tomes recorded.</p>';
     return tomes.map((tome, index) => `
       <div class="tome-item">
-        <input type="text" data-tome="title" data-index="${index}" value="${tome.title || ''}" placeholder="Title" ${canEdit ? '' : 'readonly'} />
-        <input type="text" data-tome="author" data-index="${index}" value="${tome.author || ''}" placeholder="Author" ${canEdit ? '' : 'readonly'} />
-        <input type="text" data-tome="language" data-index="${index}" value="${tome.language || ''}" placeholder="Language" ${canEdit ? '' : 'readonly'} />
-        <input type="text" data-tome="sanity-loss" data-index="${index}" value="${tome.sanityLoss || ''}" placeholder="Sanity Loss" ${canEdit ? '' : 'readonly'} />
-        <input type="number" data-tome="mythos" data-index="${index}" value="${tome.mythos || 0}" placeholder="Mythos" ${canEdit ? '' : 'readonly'} />
-        <input type="text" data-tome="study-time" data-index="${index}" value="${tome.studyTime || ''}" placeholder="Study Time" ${canEdit ? '' : 'readonly'} />
+        <input type="text" data-tome="title" data-index="${index}" value="${esc(tome.title || '')}" placeholder="Title" ${canEdit ? '' : 'readonly'} />
+        <input type="text" data-tome="author" data-index="${index}" value="${esc(tome.author || '')}" placeholder="Author" ${canEdit ? '' : 'readonly'} />
+        <input type="text" data-tome="language" data-index="${index}" value="${esc(tome.language || '')}" placeholder="Language" ${canEdit ? '' : 'readonly'} />
+        <input type="text" data-tome="sanity-loss" data-index="${index}" value="${esc(tome.sanityLoss || '')}" placeholder="Sanity Loss" ${canEdit ? '' : 'readonly'} />
+        <input type="number" data-tome="mythos" data-index="${index}" value="${esc(tome.mythos || 0)}" placeholder="Mythos" ${canEdit ? '' : 'readonly'} />
+        <input type="text" data-tome="study-time" data-index="${index}" value="${esc(tome.studyTime || '')}" placeholder="Study Time" ${canEdit ? '' : 'readonly'} />
         <label>Spells Contained:</label>
-        <textarea data-tome="spells-contained" data-index="${index}" placeholder="Spells" ${canEdit ? '' : 'readonly'}>${(tome.spellsContained || []).join('\n')}</textarea>
+        <textarea data-tome="spells-contained" data-index="${index}" placeholder="Spells" ${canEdit ? '' : 'readonly'}>${esc((tome.spellsContained || []).join('\n'))}</textarea>
         <label>Notes:</label>
-        <textarea data-tome="notes" data-index="${index}" placeholder="Notes" ${canEdit ? '' : 'readonly'}>${tome.notes || ''}</textarea>
+        <textarea data-tome="notes" data-index="${index}" placeholder="Notes" ${canEdit ? '' : 'readonly'}>${esc(tome.notes || '')}</textarea>
       </div>
     `).join('');
   }
@@ -757,10 +752,10 @@ class CharacterSheet {
     if (!spells.length) return '<p>No spells recorded.</p>';
     return spells.map((spell, index) => `
       <div class="spell-item">
-        <input type="text" data-spell="name" data-index="${index}" value="${spell.name || ''}" placeholder="Name" ${canEdit ? '' : 'readonly'} />
-        <input type="text" data-spell="cost" data-index="${index}" value="${spell.cost || ''}" placeholder="Cost" ${canEdit ? '' : 'readonly'} />
-        <input type="text" data-spell="casting-time" data-index="${index}" value="${spell.castingTime || ''}" placeholder="Casting Time" ${canEdit ? '' : 'readonly'} />
-        <textarea data-spell="description" data-index="${index}" placeholder="Description" ${canEdit ? '' : 'readonly'}>${spell.description || ''}</textarea>
+        <input type="text" data-spell="name" data-index="${index}" value="${esc(spell.name || '')}" placeholder="Name" ${canEdit ? '' : 'readonly'} />
+        <input type="text" data-spell="cost" data-index="${index}" value="${esc(spell.cost || '')}" placeholder="Cost" ${canEdit ? '' : 'readonly'} />
+        <input type="text" data-spell="casting-time" data-index="${index}" value="${esc(spell.castingTime || '')}" placeholder="Casting Time" ${canEdit ? '' : 'readonly'} />
+        <textarea data-spell="description" data-index="${index}" placeholder="Description" ${canEdit ? '' : 'readonly'}>${esc(spell.description || '')}</textarea>
       </div>
     `).join('');
   }
@@ -769,10 +764,10 @@ class CharacterSheet {
     if (!artifacts.length) return '<p>No artifacts recorded.</p>';
     return artifacts.map((artifact, index) => `
       <div class="artifact-item">
-        <input type="text" data-artifact="name" data-index="${index}" value="${artifact.name || ''}" placeholder="Name" ${canEdit ? '' : 'readonly'} />
-        <textarea data-artifact="description" data-index="${index}" placeholder="Description" ${canEdit ? '' : 'readonly'}>${artifact.description || ''}</textarea>
-        <textarea data-artifact="powers" data-index="${index}" placeholder="Powers" ${canEdit ? '' : 'readonly'}>${artifact.powers || ''}</textarea>
-        <input type="text" data-artifact="sanity-loss" data-index="${index}" value="${artifact.sanityLoss || ''}" placeholder="Sanity Loss" ${canEdit ? '' : 'readonly'} />
+        <input type="text" data-artifact="name" data-index="${index}" value="${esc(artifact.name || '')}" placeholder="Name" ${canEdit ? '' : 'readonly'} />
+        <textarea data-artifact="description" data-index="${index}" placeholder="Description" ${canEdit ? '' : 'readonly'}>${esc(artifact.description || '')}</textarea>
+        <textarea data-artifact="powers" data-index="${index}" placeholder="Powers" ${canEdit ? '' : 'readonly'}>${esc(artifact.powers || '')}</textarea>
+        <input type="text" data-artifact="sanity-loss" data-index="${index}" value="${esc(artifact.sanityLoss || '')}" placeholder="Sanity Loss" ${canEdit ? '' : 'readonly'} />
       </div>
     `).join('');
   }
@@ -781,10 +776,10 @@ class CharacterSheet {
     return `
       <div class="notes-field">
         <label>${i18n.t('room.investigatorNotes')}:</label>
-        <textarea data-notes="investigator" placeholder="${i18n.t('room.investigatorNotesPlaceholder')}" ${canEdit ? '' : 'readonly'}>${notes.investigatorNotes || ''}</textarea>
+        <textarea data-notes="investigator" placeholder="${i18n.t('room.investigatorNotesPlaceholder')}" ${canEdit ? '' : 'readonly'}>${esc(notes.investigatorNotes || '')}</textarea>
         ${isHost ? `
           <label>${i18n.t('room.keeperNotes')}:</label>
-          <textarea data-notes="keeper" placeholder="${i18n.t('room.keeperNotesPlaceholder')}" ${canEdit ? '' : 'readonly'}>${notes.keeperNotes || ''}</textarea>
+          <textarea data-notes="keeper" placeholder="${i18n.t('room.keeperNotesPlaceholder')}" ${canEdit ? '' : 'readonly'}>${esc(notes.keeperNotes || '')}</textarea>
         ` : ''}
       </div>
     `;
@@ -795,9 +790,9 @@ class CharacterSheet {
     return `
       <div class="experience-field">
         <label>Total Experience:</label>
-        <input type="number" data-experience="total" value="${experience.totalExperience || 0}" ${canEdit ? '' : 'readonly'} />
+        <input type="number" data-experience="total" value="${esc(experience.totalExperience || 0)}" ${canEdit ? '' : 'readonly'} />
         <label>Improvements:</label>
-        <textarea data-experience="improvements" ${canEdit ? '' : 'readonly'}>${improvements.join('\n')}</textarea>
+        <textarea data-experience="improvements" ${canEdit ? '' : 'readonly'}>${esc(improvements.join('\n'))}</textarea>
       </div>
     `;
   }
@@ -1233,21 +1228,9 @@ class CharacterSheet {
     if (!character.character_data) character.character_data = { investigatorInfo: {} };
     if (!character.character_data.investigatorInfo) character.character_data.investigatorInfo = {};
     
-    // Determine if this is the current user's own character
-    const isOwnCharacter = this.currentUser 
-      ? character.user_id === this.currentUser.id 
-      : character.display_name === this.displayName;
-    
-    // Host can edit any character name, players cannot edit their own name
+    // Only the host can rename characters (the server enforces this too)
     if (this.isHost) {
-      // Host can change any character name
       character.character_data.investigatorInfo.name = container.querySelector('.char-name-input')?.value || '';
-    } else if (isOwnCharacter) {
-      // Own character: enforce display name/username (players cannot change their character name)
-      character.character_data.investigatorInfo.name = this.currentUser ? this.currentUser.username : this.displayName;
-    } else {
-      // Non-host editing someone else's character (shouldn't happen, but fallback)
-      character.character_data.investigatorInfo.name = this.currentUser ? this.currentUser.username : this.displayName;
     }
     
     const infoInputs = container.querySelectorAll('.char-info-grid input[data-info]');
@@ -1500,16 +1483,9 @@ class CharacterSheet {
     }
 
     try {
-      let updatedCharacter;
-      if (this.currentUser) {
-        // Authenticated user
-        const response = await api.updateCharacter(this.currentRoom.id, characterId, character.character_data);
-        updatedCharacter = response.character;
-      } else {
-        // Anonymous user
-        const response = await api.updateAnonymousCharacter(this.currentRoom.id, characterId, character.character_data, this.displayName);
-        updatedCharacter = response.character;
-      }
+      // The user's or guest's token tells the server whose character this is
+      const response = await api.updateCharacter(this.currentRoom.id, characterId, character.character_data);
+      const updatedCharacter = response.character;
       
       // Update local state
       if (updatedCharacter) {

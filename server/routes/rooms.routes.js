@@ -1,26 +1,117 @@
 import express from 'express';
 import * as roomService from '../services/room.service.js';
-import { authenticateToken, optionalAuth } from '../middleware/auth.middleware.js';
+import * as worldService from '../services/world.service.js';
+import { authenticateToken, authenticateUserOrGuest } from '../middleware/auth.middleware.js';
 import { HTTP_STATUS } from '../utils/constants.js';
 import { logger } from '../utils/logger.js';
 import { getIO } from '../socket/index.js';
+import { broadcastCharacter, roomChannel } from '../socket/broadcast.js';
+import { signGuestToken, verifyToken, isGuestPayload } from '../utils/tokens.js';
+import {
+  characterViewFor,
+  filterConfigForPlayer,
+  filterRoomForViewer,
+  mergePlayerCharacterUpdate
+} from '../services/visibility.service.js';
 
 const router = express.Router();
 
-// Public route: Get room info by unique key (no auth required)
-router.get('/key/:roomKey', async (req, res) => {
+const MAX_NICKNAME_LENGTH = 30;
+const CHARACTER_TYPES = ['player', 'npc'];
+
+const parseId = (value) => {
+  const id = Number(value);
+  return Number.isInteger(id) && id > 0 ? id : null;
+};
+
+const isPlainObject = (value) =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+
+const sendError = (res, status, error, extra = {}) => res.status(status).json({ error, ...extra });
+
+const broadcastCharacterSafe = (room, event, character) => {
   try {
-    const { roomKey } = req.params;
+    return broadcastCharacter(getIO(), room, event, character);
+  } catch (error) {
+    logger.error(`Failed to broadcast ${event}:`, error);
+  }
+};
 
-    const room = await roomService.getRoomByKey(roomKey);
-
+// Loads the room from :roomId and checks that the caller belongs to it.
+// Sets req.room and req.viewer = { isHost, userId, characterId }.
+const loadRoomAccess = async (req, res, next) => {
+  try {
+    const roomId = parseId(req.params.roomId);
+    const room = roomId ? await roomService.getRoomById(roomId) : null;
     if (!room) {
-      return res.status(HTTP_STATUS.NOT_FOUND).json({
-        error: 'Room not found'
-      });
+      return sendError(res, HTTP_STATUS.NOT_FOUND, 'Room not found');
     }
 
-    // Get participants
+    if (req.guest) {
+      if (req.guest.roomId !== room.id) {
+        return sendError(res, HTTP_STATUS.FORBIDDEN, 'Access denied');
+      }
+      req.viewer = { isHost: false, userId: null, characterId: req.guest.characterId };
+    } else {
+      const isHost = room.host_id === req.user.id;
+      if (!isHost && !(await roomService.isUserInRoom(room.id, req.user.id))) {
+        return sendError(res, HTTP_STATUS.FORBIDDEN, 'Access denied');
+      }
+      req.viewer = { isHost, userId: req.user.id, characterId: null };
+    }
+
+    req.room = room;
+    next();
+  } catch (error) {
+    logger.error('Room access check error:', error);
+    sendError(res, HTTP_STATUS.INTERNAL_SERVER_ERROR, 'Failed to check room access');
+  }
+};
+
+const requireHost = (req, res, next) => {
+  if (!req.viewer?.isHost) {
+    return sendError(res, HTTP_STATUS.FORBIDDEN, 'Only the host can do this');
+  }
+  next();
+};
+
+// The guest's own character, if the stored guest token proves ownership
+const findOwnGuestCharacter = async (guestToken, roomId, nickname) => {
+  if (typeof guestToken !== 'string' || !guestToken) return null;
+
+  try {
+    const payload = verifyToken(guestToken);
+    if (!isGuestPayload(payload) || payload.roomId !== roomId) return null;
+
+    const character = await roomService.getCharacterInRoom(payload.characterId, roomId);
+    if (!character || character.user_id !== null) return null;
+
+    return character.character_data?.investigatorInfo?.name === nickname ? character : null;
+  } catch (error) {
+    return null;
+  }
+};
+
+const isNicknameTaken = async (roomId, nickname) => {
+  if (await roomService.findCharacterByName(roomId, nickname)) return true;
+
+  const participants = await roomService.getRoomParticipants(roomId);
+  return participants.some((participant) => participant.username === nickname);
+};
+
+// ---------------------------------------------------------------------------
+// Public routes
+// ---------------------------------------------------------------------------
+
+// Get room info by unique key (no auth required)
+router.get('/key/:roomKey', async (req, res) => {
+  try {
+    const room = await roomService.getRoomByKey(req.params.roomKey);
+
+    if (!room) {
+      return sendError(res, HTTP_STATUS.NOT_FOUND, 'Room not found');
+    }
+
     const participants = await roomService.getRoomParticipants(room.id);
 
     // Return limited info for public access
@@ -35,276 +126,216 @@ router.get('/key/:roomKey', async (req, res) => {
     });
   } catch (error) {
     logger.error('Get room by key error:', error);
-    res.status(HTTP_STATUS.INTERNAL_SERVER_ERROR).json({
-      error: 'Failed to retrieve room'
-    });
+    sendError(res, HTTP_STATUS.INTERNAL_SERVER_ERROR, 'Failed to retrieve room');
   }
 });
 
-// Get characters in room (no auth required - both authenticated and anonymous users can access)
-router.get('/:roomId/characters', async (req, res) => {
+// Join a room as a guest by key. Returns the guest's character and a guest token
+// that proves ownership of it. A nickname already used in the room can only be
+// reclaimed with that character's guest token.
+router.post('/key/:roomKey/guest', async (req, res) => {
   try {
-    const { roomId } = req.params;
-
-    // Allow both authenticated and anonymous users
-    const characters = await roomService.getRoomCharacters(roomId);
-
-    res.json({ characters });
-  } catch (error) {
-    logger.error('Get room characters error:', error);
-    res.status(HTTP_STATUS.INTERNAL_SERVER_ERROR).json({
-      error: 'Failed to get characters'
-    });
-  }
-});
-
-// Get or create anonymous character (no auth required)
-router.post('/:roomId/characters/anonymous', async (req, res) => {
-  try {
-    const { roomId } = req.params;
-    const { displayName } = req.body;
-
-    if (!displayName || !displayName.trim()) {
-      return res.status(HTTP_STATUS.BAD_REQUEST).json({
-        error: 'Display name is required'
-      });
+    const nickname = typeof req.body?.nickname === 'string' ? req.body.nickname.trim() : '';
+    if (!nickname || nickname.length > MAX_NICKNAME_LENGTH) {
+      return sendError(res, HTTP_STATUS.BAD_REQUEST,
+        `Nickname must be between 1 and ${MAX_NICKNAME_LENGTH} characters`);
     }
 
-    const character = await roomService.getOrCreateAnonymousCharacter(
-      roomId,
-      displayName.trim()
-    );
+    const room = await roomService.getRoomByKey(req.params.roomKey);
+    if (!room) {
+      return sendError(res, HTTP_STATUS.NOT_FOUND, 'Room not found');
+    }
 
-    // Broadcast character creation to room
-    try {
-      const io = getIO();
-      io.to(`room:${roomId}`).emit('character:created', {
-        character
-      });
-    } catch (error) {
-      logger.error('Failed to broadcast character creation:', error);
+    let character = await findOwnGuestCharacter(req.body.guestToken, room.id, nickname);
+    let created = false;
+
+    if (!character) {
+      if (await isNicknameTaken(room.id, nickname)) {
+        return sendError(res, HTTP_STATUS.CONFLICT, 'This nickname is already taken in this room',
+          { code: 'NICKNAME_TAKEN' });
+      }
+      character = await roomService.createAnonymousCharacter(room.id, nickname);
+      created = true;
+    }
+
+    const guestToken = signGuestToken({ roomId: room.id, characterId: character.id, nickname });
+
+    if (created) {
+      await broadcastCharacterSafe(room, 'character:created', character);
     }
 
     res.json({
-      character
+      room: {
+        id: room.id,
+        name: room.name,
+        unique_key: room.unique_key,
+        created_at: room.created_at
+      },
+      character: characterViewFor(character, { isHost: false, userId: null, characterId: character.id }),
+      guestToken
     });
   } catch (error) {
-    logger.error('Get or create anonymous character error:', error);
-    res.status(HTTP_STATUS.INTERNAL_SERVER_ERROR).json({
-      error: 'Failed to get character'
-    });
+    logger.error('Guest join error:', error);
+    sendError(res, HTTP_STATUS.INTERNAL_SERVER_ERROR, 'Failed to join room');
   }
 });
 
-// Update anonymous character (no auth required)
-router.put('/:roomId/characters/:characterId/anonymous', async (req, res) => {
+// ---------------------------------------------------------------------------
+// Routes for registered users and room guests
+// ---------------------------------------------------------------------------
+
+// Characters in the room, filtered by what the caller may see
+router.get('/:roomId/characters', authenticateUserOrGuest, loadRoomAccess, async (req, res) => {
   try {
-    const { roomId, characterId } = req.params;
-    const { characterData, displayName } = req.body;
+    const characters = await roomService.getRoomCharacters(req.room.id);
+    res.json({
+      characters: characters.map((character) => characterViewFor(character, req.viewer))
+    });
+  } catch (error) {
+    logger.error('Get room characters error:', error);
+    sendError(res, HTTP_STATUS.INTERNAL_SERVER_ERROR, 'Failed to get characters');
+  }
+});
 
-    if (!displayName || !displayName.trim()) {
-      return res.status(HTTP_STATUS.BAD_REQUEST).json({
-        error: 'Display name is required'
-      });
+// Update a character: the host may edit any character in the room,
+// a player only their own
+router.put('/:roomId/characters/:characterId', authenticateUserOrGuest, loadRoomAccess, async (req, res) => {
+  try {
+    const characterId = parseId(req.params.characterId);
+    const character = characterId
+      ? await roomService.getCharacterInRoom(characterId, req.room.id)
+      : null;
+    if (!character) {
+      return sendError(res, HTTP_STATUS.NOT_FOUND, 'Character not found');
     }
 
-    // Get character to verify ownership by display name
-    const character = await roomService.getCharacterById(characterId);
-    
-    // Anonymous user can only edit their own character (matched by display name)
-    if (character.character_data?.investigatorInfo?.name !== displayName.trim()) {
-      return res.status(HTTP_STATUS.FORBIDDEN).json({
-        error: 'Access denied'
-      });
+    const { characterData } = req.body;
+    if (!isPlainObject(characterData)) {
+      return sendError(res, HTTP_STATUS.BAD_REQUEST, 'Character data must be an object');
     }
 
-    const updatedCharacter = await roomService.updateCharacter(characterId, characterData);
+    const { isHost } = req.viewer;
+    const isOwner = req.guest
+      ? req.guest.characterId === character.id
+      : character.user_id === req.user.id;
 
-    // Broadcast character update to room
-    try {
-      const io = getIO();
-      io.to(`room:${roomId}`).emit('character:updated', {
-        character: updatedCharacter
-      });
-    } catch (error) {
-      logger.error('Failed to broadcast character update:', error);
+    if (!isHost && !isOwner) {
+      return sendError(res, HTTP_STATUS.FORBIDDEN, 'Access denied');
     }
+
+    const dataToSave = isHost
+      ? characterData
+      : mergePlayerCharacterUpdate(character.character_data, characterData);
+
+    const updatedCharacter = await roomService.updateCharacter(character.id, dataToSave);
+
+    await broadcastCharacterSafe(req.room, 'character:updated', updatedCharacter);
 
     res.json({
       message: 'Character updated successfully',
-      character: updatedCharacter
+      character: characterViewFor(updatedCharacter, req.viewer)
     });
   } catch (error) {
-    logger.error('Update anonymous character error:', error);
-    res.status(HTTP_STATUS.INTERNAL_SERVER_ERROR).json({
-      error: 'Failed to update character'
-    });
+    logger.error('Update character error:', error);
+    sendError(res, HTTP_STATUS.INTERNAL_SERVER_ERROR, 'Failed to update character');
   }
 });
 
-// All routes below require authentication
+// Room config, with hidden scenes removed for players
+router.get('/:roomId/config', authenticateUserOrGuest, loadRoomAccess, async (req, res) => {
+  const config = req.room.config;
+  res.json({ config: req.viewer.isHost ? config : filterConfigForPlayer(config) });
+});
+
+// ---------------------------------------------------------------------------
+// Routes for registered users only
+// ---------------------------------------------------------------------------
 router.use(authenticateToken);
 
 // Get or create authenticated player character
-router.get('/:roomId/characters/my-character', async (req, res) => {
+router.get('/:roomId/characters/my-character', loadRoomAccess, async (req, res) => {
   try {
-    const { roomId } = req.params;
-
-    // Verify user is in room
-    const isInRoom = await roomService.isUserInRoom(roomId, req.user.id);
-    if (!isInRoom) {
-      return res.status(HTTP_STATUS.FORBIDDEN).json({
-        error: 'Access denied'
-      });
-    }
-
-    const character = await roomService.getOrCreatePlayerCharacter(
-      roomId,
+    const { character, created } = await roomService.getOrCreatePlayerCharacter(
+      req.room.id,
       req.user.id,
       req.user.username
     );
 
-    // Broadcast character creation to room if it's a new character
-    try {
-      const io = getIO();
-      io.to(`room:${roomId}`).emit('character:created', {
-        character
-      });
-    } catch (error) {
-      logger.error('Failed to broadcast character creation:', error);
+    if (created) {
+      await broadcastCharacterSafe(req.room, 'character:created', character);
     }
 
     res.json({
-      character
+      character: characterViewFor(character, req.viewer)
     });
   } catch (error) {
     logger.error('Get or create player character error:', error);
-    res.status(HTTP_STATUS.INTERNAL_SERVER_ERROR).json({
-      error: 'Failed to get character'
-    });
+    sendError(res, HTTP_STATUS.INTERNAL_SERVER_ERROR, 'Failed to get character');
   }
 });
 
-// Create a new character (player or NPC)
-router.post('/:roomId/characters', async (req, res) => {
+// Create a new character (player or NPC; only the host creates NPCs)
+router.post('/:roomId/characters', loadRoomAccess, async (req, res) => {
   try {
-    const { roomId } = req.params;
     const { characterData, characterType = 'player' } = req.body;
 
-    // Get room to check if user is host (only host can create NPCs)
-    const room = await roomService.getRoomById(roomId);
-    
-    if (characterType === 'npc' && room.host_id !== req.user.id) {
-      return res.status(HTTP_STATUS.FORBIDDEN).json({
-        error: 'Only the host can create NPCs'
-      });
+    if (!CHARACTER_TYPES.includes(characterType)) {
+      return sendError(res, HTTP_STATUS.BAD_REQUEST, 'Invalid character type');
     }
 
-    // Verify user is in room
-    const isInRoom = await roomService.isUserInRoom(roomId, req.user.id);
-    if (!isInRoom) {
-      return res.status(HTTP_STATUS.FORBIDDEN).json({
-        error: 'Access denied'
-      });
+    if (!isPlainObject(characterData)) {
+      return sendError(res, HTTP_STATUS.BAD_REQUEST, 'Character data must be an object');
     }
+
+    if (characterType === 'npc' && !req.viewer.isHost) {
+      return sendError(res, HTTP_STATUS.FORBIDDEN, 'Only the host can create NPCs');
+    }
+
+    // Players create their own character under their username
+    const dataToSave = req.viewer.isHost
+      ? characterData
+      : mergePlayerCharacterUpdate({ investigatorInfo: { name: req.user.username } }, characterData);
 
     const character = await roomService.createCharacter(
-      roomId,
+      req.room.id,
       req.user.id,
-      characterData,
+      dataToSave,
       characterType
     );
 
-    // Broadcast character creation to room
-    try {
-      const io = getIO();
-      io.to(`room:${roomId}`).emit('character:created', {
-        character
-      });
-    } catch (error) {
-      logger.error('Failed to broadcast character creation:', error);
-    }
+    await broadcastCharacterSafe(req.room, 'character:created', character);
 
     res.json({
       message: 'Character created successfully',
-      character
+      character: characterViewFor(character, req.viewer)
     });
   } catch (error) {
     logger.error('Create character error:', error);
-    res.status(HTTP_STATUS.INTERNAL_SERVER_ERROR).json({
-      error: 'Failed to create character'
-    });
-  }
-});
 
-// Update authenticated player character
-router.put('/:roomId/characters/:characterId', async (req, res) => {
-  try {
-    const { roomId, characterId } = req.params;
-    const { characterData } = req.body;
-
-    // Get room to check if user is host
-    const room = await roomService.getRoomById(roomId);
-    
-    // Get character to verify ownership
-    const character = await roomService.getCharacterById(characterId);
-    
-    // User can edit their own character OR if they are the host of the room
-    const isHost = room.host_id === req.user.id;
-    const isOwner = character.user_id === req.user.id;
-    
-    if (!isHost && !isOwner) {
-      return res.status(HTTP_STATUS.FORBIDDEN).json({
-        error: 'Access denied'
-      });
+    if (error.code === '23505') {
+      return sendError(res, HTTP_STATUS.CONFLICT, 'You already have a character in this room');
     }
 
-    const updatedCharacter = await roomService.updateCharacter(characterId, characterData);
-
-    // Broadcast character update to room
-    try {
-      const io = getIO();
-      io.to(`room:${roomId}`).emit('character:updated', {
-        character: updatedCharacter
-      });
-    } catch (error) {
-      logger.error('Failed to broadcast character update:', error);
-    }
-
-    res.json({
-      message: 'Character updated successfully',
-      character: updatedCharacter
-    });
-  } catch (error) {
-    logger.error('Update character error:', error);
-    res.status(HTTP_STATUS.INTERNAL_SERVER_ERROR).json({
-      error: 'Failed to update character'
-    });
+    sendError(res, HTTP_STATUS.INTERNAL_SERVER_ERROR, 'Failed to create character');
   }
 });
 
 // Delete character (host only)
-router.delete('/:roomId/characters/:characterId', async (req, res) => {
+router.delete('/:roomId/characters/:characterId', loadRoomAccess, requireHost, async (req, res) => {
   try {
-    const { roomId, characterId } = req.params;
-
-    // Get room to check if user is host
-    const room = await roomService.getRoomById(roomId);
-    
-    // Only host can delete characters
-    if (room.host_id !== req.user.id) {
-      return res.status(HTTP_STATUS.FORBIDDEN).json({
-        error: 'Only the host can delete characters'
-      });
+    const characterId = parseId(req.params.characterId);
+    const character = characterId
+      ? await roomService.getCharacterInRoom(characterId, req.room.id)
+      : null;
+    if (!character) {
+      return sendError(res, HTTP_STATUS.NOT_FOUND, 'Character not found');
     }
 
-    await roomService.deleteCharacter(characterId);
+    await roomService.deleteCharacter(character.id);
 
-    // Broadcast character deletion to room
     try {
-      const io = getIO();
-      io.to(`room:${roomId}`).emit('character:deleted', {
-        characterId
+      getIO().to(roomChannel(req.room.id)).emit('character:deleted', {
+        characterId: character.id
       });
     } catch (error) {
       logger.error('Failed to broadcast character deletion:', error);
@@ -315,9 +346,7 @@ router.delete('/:roomId/characters/:characterId', async (req, res) => {
     });
   } catch (error) {
     logger.error('Delete character error:', error);
-    res.status(HTTP_STATUS.INTERNAL_SERVER_ERROR).json({
-      error: 'Failed to delete character'
-    });
+    sendError(res, HTTP_STATUS.INTERNAL_SERVER_ERROR, 'Failed to delete character');
   }
 });
 
@@ -327,12 +356,19 @@ router.post('/', async (req, res) => {
     const { name, worldId } = req.body;
 
     if (!name) {
-      return res.status(HTTP_STATUS.BAD_REQUEST).json({
-        error: 'Room name is required'
-      });
+      return sendError(res, HTTP_STATUS.BAD_REQUEST, 'Room name is required');
     }
 
-    const room = await roomService.createRoom(name, req.user.id, worldId || null);
+    let targetWorldId = null;
+    if (worldId !== undefined && worldId !== null) {
+      targetWorldId = parseId(worldId);
+      const world = targetWorldId ? await worldService.getWorldById(targetWorldId).catch(() => null) : null;
+      if (!world || world.host_id !== req.user.id) {
+        return sendError(res, HTTP_STATUS.FORBIDDEN, 'You can only add rooms to your own worlds');
+      }
+    }
+
+    const room = await roomService.createRoom(name, req.user.id, targetWorldId);
 
     res.status(HTTP_STATUS.CREATED).json({
       message: 'Room created successfully',
@@ -340,9 +376,7 @@ router.post('/', async (req, res) => {
     });
   } catch (error) {
     logger.error('Room creation error:', error);
-    res.status(HTTP_STATUS.INTERNAL_SERVER_ERROR).json({
-      error: 'Failed to create room'
-    });
+    sendError(res, HTTP_STATUS.INTERNAL_SERVER_ERROR, 'Failed to create room');
   }
 });
 
@@ -354,54 +388,44 @@ router.get('/my-rooms', async (req, res) => {
     res.json({ rooms });
   } catch (error) {
     logger.error('Get rooms error:', error);
-    res.status(HTTP_STATUS.INTERNAL_SERVER_ERROR).json({
-      error: 'Failed to retrieve rooms'
-    });
+    sendError(res, HTTP_STATUS.INTERNAL_SERVER_ERROR, 'Failed to retrieve rooms');
   }
 });
 
-// Get room by ID
-router.get('/:roomId', async (req, res) => {
+// Get room by ID (participants only)
+router.get('/:roomId', loadRoomAccess, async (req, res) => {
   try {
-    const { roomId } = req.params;
-
-    const room = await roomService.getRoomById(roomId);
-
-    if (!room) {
-      return res.status(HTTP_STATUS.NOT_FOUND).json({
-        error: 'Room not found'
-      });
-    }
-
-    // Check if user has access to this room
-    const hasAccess = await roomService.isUserInRoom(roomId, req.user.id);
-    if (!hasAccess) {
-      return res.status(HTTP_STATUS.FORBIDDEN).json({
-        error: 'Access denied'
-      });
-    }
-
-    // Get participants
-    const participants = await roomService.getRoomParticipants(roomId);
+    const participants = await roomService.getRoomParticipants(req.room.id);
 
     res.json({
-      room,
+      room: filterRoomForViewer(req.room, req.viewer.isHost),
       participants
     });
   } catch (error) {
     logger.error('Get room error:', error);
-    res.status(HTTP_STATUS.INTERNAL_SERVER_ERROR).json({
-      error: 'Failed to retrieve room'
-    });
+    sendError(res, HTTP_STATUS.INTERNAL_SERVER_ERROR, 'Failed to retrieve room');
   }
 });
 
-// Join a room
+// Join a room. Users who are not yet participants must know the room key.
 router.post('/:roomId/join', async (req, res) => {
   try {
-    const { roomId } = req.params;
+    const roomId = parseId(req.params.roomId);
+    const room = roomId ? await roomService.getRoomById(roomId) : null;
 
-    const participant = await roomService.joinRoom(roomId, req.user.id);
+    if (!room) {
+      return sendError(res, HTTP_STATUS.NOT_FOUND, 'Room not found');
+    }
+
+    const alreadyJoined = await roomService.isUserInRoom(room.id, req.user.id);
+    if (!alreadyJoined) {
+      const roomKey = typeof req.body?.roomKey === 'string' ? req.body.roomKey.toUpperCase() : '';
+      if (roomKey !== room.unique_key) {
+        return sendError(res, HTTP_STATUS.FORBIDDEN, 'A valid room key is required to join this room');
+      }
+    }
+
+    const participant = await roomService.joinRoom(room.id, req.user.id);
 
     res.json({
       message: 'Joined room successfully',
@@ -411,19 +435,20 @@ router.post('/:roomId/join', async (req, res) => {
     logger.error('Join room error:', error);
 
     if (error.message === 'Room not found') {
-      return res.status(HTTP_STATUS.NOT_FOUND).json({ error: error.message });
+      return sendError(res, HTTP_STATUS.NOT_FOUND, error.message);
     }
 
-    res.status(HTTP_STATUS.INTERNAL_SERVER_ERROR).json({
-      error: 'Failed to join room'
-    });
+    sendError(res, HTTP_STATUS.INTERNAL_SERVER_ERROR, 'Failed to join room');
   }
 });
 
 // Leave a room
 router.post('/:roomId/leave', async (req, res) => {
   try {
-    const { roomId } = req.params;
+    const roomId = parseId(req.params.roomId);
+    if (!roomId) {
+      return sendError(res, HTTP_STATUS.NOT_FOUND, 'Room not found');
+    }
 
     await roomService.leaveRoom(roomId, req.user.id);
 
@@ -432,27 +457,14 @@ router.post('/:roomId/leave', async (req, res) => {
     });
   } catch (error) {
     logger.error('Leave room error:', error);
-    res.status(HTTP_STATUS.INTERNAL_SERVER_ERROR).json({
-      error: 'Failed to leave room'
-    });
+    sendError(res, HTTP_STATUS.INTERNAL_SERVER_ERROR, 'Failed to leave room');
   }
 });
 
 // Update room scene (host only)
-router.put('/:roomId/scene', async (req, res) => {
+router.put('/:roomId/scene', loadRoomAccess, requireHost, async (req, res) => {
   try {
-    const { roomId } = req.params;
-    const { sceneData } = req.body;
-
-    // Verify user is host
-    const isHost = await roomService.isUserHost(roomId, req.user.id);
-    if (!isHost) {
-      return res.status(HTTP_STATUS.FORBIDDEN).json({
-        error: 'Only the host can update the scene'
-      });
-    }
-
-    const room = await roomService.updateRoomScene(roomId, sceneData);
+    const room = await roomService.updateRoomScene(req.room.id, req.body.sceneData);
 
     res.json({
       message: 'Scene updated successfully',
@@ -460,61 +472,20 @@ router.put('/:roomId/scene', async (req, res) => {
     });
   } catch (error) {
     logger.error('Update scene error:', error);
-
-    if (error.message === 'Room not found') {
-      return res.status(HTTP_STATUS.NOT_FOUND).json({ error: error.message });
-    }
-
-    res.status(HTTP_STATUS.INTERNAL_SERVER_ERROR).json({
-      error: 'Failed to update scene'
-    });
-  }
-});
-
-// Get room config
-router.get('/:roomId/config', async (req, res) => {
-  try {
-    const { roomId } = req.params;
-
-    // Verify user is in room
-    const isInRoom = await roomService.isUserInRoom(roomId, req.user.id);
-    if (!isInRoom) {
-      return res.status(HTTP_STATUS.FORBIDDEN).json({
-        error: 'Access denied'
-      });
-    }
-
-    const config = await roomService.getRoomConfig(roomId);
-
-    res.json({ config });
-  } catch (error) {
-    logger.error('Get room config error:', error);
-
-    if (error.message === 'Room not found') {
-      return res.status(HTTP_STATUS.NOT_FOUND).json({ error: error.message });
-    }
-
-    res.status(HTTP_STATUS.INTERNAL_SERVER_ERROR).json({
-      error: 'Failed to get room config'
-    });
+    sendError(res, HTTP_STATUS.INTERNAL_SERVER_ERROR, 'Failed to update scene');
   }
 });
 
 // Update room config (host only)
-router.put('/:roomId/config', async (req, res) => {
+router.put('/:roomId/config', loadRoomAccess, requireHost, async (req, res) => {
   try {
-    const { roomId } = req.params;
     const { config } = req.body;
 
-    // Verify user is host
-    const isHost = await roomService.isUserHost(roomId, req.user.id);
-    if (!isHost) {
-      return res.status(HTTP_STATUS.FORBIDDEN).json({
-        error: 'Only the host can update room config'
-      });
+    if (!isPlainObject(config)) {
+      return sendError(res, HTTP_STATUS.BAD_REQUEST, 'Config must be an object');
     }
 
-    const room = await roomService.updateRoomConfig(roomId, config);
+    const room = await roomService.updateRoomConfig(req.room.id, config);
 
     res.json({
       message: 'Config updated successfully',
@@ -522,21 +493,17 @@ router.put('/:roomId/config', async (req, res) => {
     });
   } catch (error) {
     logger.error('Update room config error:', error);
-
-    if (error.message === 'Room not found') {
-      return res.status(HTTP_STATUS.NOT_FOUND).json({ error: error.message });
-    }
-
-    res.status(HTTP_STATUS.INTERNAL_SERVER_ERROR).json({
-      error: 'Failed to update config'
-    });
+    sendError(res, HTTP_STATUS.INTERNAL_SERVER_ERROR, 'Failed to update config');
   }
 });
 
 // Delete room (host only)
 router.delete('/:roomId', async (req, res) => {
   try {
-    const { roomId } = req.params;
+    const roomId = parseId(req.params.roomId);
+    if (!roomId) {
+      return sendError(res, HTTP_STATUS.NOT_FOUND, 'Room not found');
+    }
 
     await roomService.deleteRoom(roomId, req.user.id);
 
@@ -547,16 +514,14 @@ router.delete('/:roomId', async (req, res) => {
     logger.error('Delete room error:', error);
 
     if (error.message === 'Only the host can delete the room') {
-      return res.status(HTTP_STATUS.FORBIDDEN).json({ error: error.message });
+      return sendError(res, HTTP_STATUS.FORBIDDEN, error.message);
     }
 
     if (error.message === 'Room not found') {
-      return res.status(HTTP_STATUS.NOT_FOUND).json({ error: error.message });
+      return sendError(res, HTTP_STATUS.NOT_FOUND, error.message);
     }
 
-    res.status(HTTP_STATUS.INTERNAL_SERVER_ERROR).json({
-      error: 'Failed to delete room'
-    });
+    sendError(res, HTTP_STATUS.INTERNAL_SERVER_ERROR, 'Failed to delete room');
   }
 });
 

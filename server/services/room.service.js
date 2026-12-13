@@ -302,6 +302,40 @@ export const getRoomCharacters = async (roomId) => {
   return result.rows;
 };
 
+const buildDefaultCharacterData = (name) => {
+  if (characterTemplate) {
+    return {
+      ...characterTemplate,
+      investigatorInfo: {
+        ...characterTemplate.investigatorInfo,
+        name
+      }
+    };
+  }
+
+  return {
+    investigatorInfo: {
+      name,
+      occupation: '',
+      age: '',
+      sex: '',
+      birthplace: '',
+      portrait: ''
+    },
+    characteristics: {
+      strength: { value: 50, half: 25, fifth: 10 },
+      constitution: { value: 50, half: 25, fifth: 10 },
+      size: { value: 50, half: 25, fifth: 10 },
+      dexterity: { value: 50, half: 25, fifth: 10 },
+      appearance: { value: 50, half: 25, fifth: 10 },
+      intelligence: { value: 50, half: 25, fifth: 10 },
+      power: { value: 50, half: 25, fifth: 10 },
+      education: { value: 50, half: 25, fifth: 10 }
+    },
+    skills: {}
+  };
+};
+
 export const getOrCreatePlayerCharacter = async (roomId, userId, username) => {
   // Check if player character already exists
   const existing = await db.query(
@@ -310,99 +344,51 @@ export const getOrCreatePlayerCharacter = async (roomId, userId, username) => {
   );
 
   if (existing.rows.length > 0) {
-    return existing.rows[0];
+    return { character: existing.rows[0], created: false };
   }
 
   // Create new player character with username as character name
-  const defaultCharacterData = characterTemplate ? {
-    ...characterTemplate,
-    investigatorInfo: {
-      ...characterTemplate.investigatorInfo,
-      name: username
-    }
-  } : {
-    investigatorInfo: {
-      name: username,
-      occupation: '',
-      age: '',
-      sex: '',
-      birthplace: '',
-      portrait: ''
-    },
-    characteristics: {
-      strength: { value: 50, half: 25, fifth: 10 },
-      constitution: { value: 50, half: 25, fifth: 10 },
-      size: { value: 50, half: 25, fifth: 10 },
-      dexterity: { value: 50, half: 25, fifth: 10 },
-      appearance: { value: 50, half: 25, fifth: 10 },
-      intelligence: { value: 50, half: 25, fifth: 10 },
-      power: { value: 50, half: 25, fifth: 10 },
-      education: { value: 50, half: 25, fifth: 10 }
-    },
-    skills: {}
-  };
-
   const result = await db.query(
     'INSERT INTO characters (room_id, user_id, character_data, character_type) VALUES ($1, $2, $3, $4) RETURNING *',
-    [roomId, userId, defaultCharacterData, 'player']
+    [roomId, userId, buildDefaultCharacterData(username), 'player']
   );
 
   logger.info('Player character auto-created:', { roomId, userId, username, characterId: result.rows[0].id });
-  return result.rows[0];
+  return { character: result.rows[0], created: true };
 };
 
-export const getOrCreateAnonymousCharacter = async (roomId, displayName) => {
-  // Check if anonymous character with this display name already exists in this room
-  const existing = await db.query(
-    `SELECT * FROM characters 
-     WHERE room_id = $1 
-     AND character_type = $2 
-     AND user_id IS NULL
-     AND character_data->'investigatorInfo'->>'name' = $3`,
-    [roomId, 'player', displayName]
+// Any character in the room (player or NPC) whose name equals the given name
+export const findCharacterByName = async (roomId, name) => {
+  const result = await db.query(
+    `SELECT * FROM characters
+     WHERE room_id = $1
+     AND character_data->'investigatorInfo'->>'name' = $2
+     ORDER BY created_at ASC
+     LIMIT 1`,
+    [roomId, name]
   );
 
-  if (existing.rows.length > 0) {
-    logger.info('Anonymous character found:', { roomId, displayName, characterId: existing.rows[0].id });
-    return existing.rows[0];
-  }
+  return result.rows[0] || null;
+};
 
-  // Create new anonymous character
-  const defaultCharacterData = characterTemplate ? {
-    ...characterTemplate,
-    investigatorInfo: {
-      ...characterTemplate.investigatorInfo,
-      name: displayName
-    }
-  } : {
-    investigatorInfo: {
-      name: displayName,
-      occupation: '',
-      age: '',
-      sex: '',
-      birthplace: '',
-      portrait: ''
-    },
-    characteristics: {
-      strength: { value: 50, half: 25, fifth: 10 },
-      constitution: { value: 50, half: 25, fifth: 10 },
-      size: { value: 50, half: 25, fifth: 10 },
-      dexterity: { value: 50, half: 25, fifth: 10 },
-      appearance: { value: 50, half: 25, fifth: 10 },
-      intelligence: { value: 50, half: 25, fifth: 10 },
-      power: { value: 50, half: 25, fifth: 10 },
-      education: { value: 50, half: 25, fifth: 10 }
-    },
-    skills: {}
-  };
-
+export const createAnonymousCharacter = async (roomId, displayName) => {
   const result = await db.query(
     'INSERT INTO characters (room_id, user_id, character_data, character_type) VALUES ($1, $2, $3, $4) RETURNING *',
-    [roomId, null, defaultCharacterData, 'player']
+    [roomId, null, buildDefaultCharacterData(displayName), 'player']
   );
 
   logger.info('Anonymous character created:', { roomId, displayName, characterId: result.rows[0].id });
   return result.rows[0];
+};
+
+// Returns the character only if it belongs to the given room
+export const getCharacterInRoom = async (characterId, roomId) => {
+  const result = await db.query(
+    'SELECT * FROM characters WHERE id = $1 AND room_id = $2',
+    [characterId, roomId]
+  );
+
+  return result.rows[0] || null;
 };
 
 export const createCharacter = async (roomId, userId, characterData, characterType = 'player') => {

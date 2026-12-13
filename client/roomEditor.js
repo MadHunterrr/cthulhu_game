@@ -2,6 +2,7 @@
 import { api } from './api.js';
 import { i18n } from './i18n.js';
 import { socket as socketClient } from './socket.js';
+import { escapeHtml, cssImageUrl } from './utils.js';
 
 class RoomEditor {
   constructor() {
@@ -68,15 +69,22 @@ class RoomEditor {
     console.log('Socket connected:', socketClient.connected);
     
     // Listen for current scene updates (what clients should see in Current tab)
-    socketClient.onCurrentSceneUpdate((data) => {
+    socketClient.onCurrentSceneUpdate(async (data) => {
       console.log('Current scene update received:', data);
       const { sceneId, subsceneId } = data;
-      
+
       if (!this.roomConfig) {
         console.error('Cannot update current scene: room config not loaded');
         return;
       }
-      
+
+      // Players hold only the scenes they may see; the host may have made
+      // a subscene current that this player doesn't have yet
+      if (!this.isHost && !this.hasSubscene(sceneId, subsceneId)) {
+        await this.reloadPlayerConfig();
+        if (!this.roomConfig) return;
+      }
+
       // Find the selected subscene and update it
       this.roomConfig.scenes.forEach(scene => {
         scene.subScenes.forEach(ss => ss.isSelected = false);
@@ -106,15 +114,32 @@ class RoomEditor {
     });
     
     // Listen for scene list updates (availability changes)
-    socketClient.onSceneListUpdate((data) => {
+    socketClient.onSceneListUpdate(async (data) => {
       console.log('Scene list update received:', data);
       const { scenes } = data;
-      
+
       if (!this.roomConfig || !scenes) {
         console.error('Cannot update scene list: invalid data');
         return;
       }
-      
+
+      // Players receive only the scenes they may see, without images.
+      // New ones (just revealed by the host) need a fresh config with images;
+      // ones missing from the list were hidden and are dropped.
+      if (!this.isHost) {
+        const hasNewScenes = scenes.some(incoming =>
+          !this.roomConfig.scenes.some(scene => scene.id === incoming.id) ||
+          !(incoming.subScenes || []).every(subscene => this.hasSubscene(incoming.id, subscene.id))
+        );
+
+        if (hasNewScenes) {
+          await this.reloadPlayerConfig();
+          return;
+        }
+
+        this.removeHiddenScenes(scenes);
+      }
+
       // Merge incoming data with existing scenes to preserve resources
       scenes.forEach(incomingScene => {
         const existingScene = this.roomConfig.scenes.find(s => s.id === incomingScene.id);
@@ -142,6 +167,8 @@ class RoomEditor {
       
       // For clients: update available tabs only
       if (!this.isHost) {
+        this.updateCurrentSceneFlag();
+        this.ensureVisibleView();
         this.renderScenes();
         this.renderSubscenes();
       }
@@ -354,9 +381,92 @@ class RoomEditor {
     console.log('Socket listeners registered');
   }
 
+  hasSubscene(sceneId, subsceneId) {
+    const scene = this.roomConfig?.scenes?.find(s => s.id === sceneId);
+    return Boolean(scene && scene.subScenes.some(ss => ss.id === subsceneId));
+  }
+
+  // Players: fetch the config again (the server sends only what they may see)
+  async reloadPlayerConfig() {
+    if (this.isHost || !this.currentRoom) return;
+
+    const roomId = this.currentRoom.id;
+    const previousSceneId = this.currentSceneId;
+    const previousSubsceneId = this.currentSubsceneId;
+
+    try {
+      const { config } = await api.getRoomConfig(roomId);
+      // The player may have left the room while the request was in flight
+      if (!this.currentRoom || this.currentRoom.id !== roomId) return;
+
+      this.roomConfig = config;
+      this.initializeWithConfig();
+
+      // Keep the player's view if they can still see it
+      if (previousSceneId === 'current' && this.currentSceneData) {
+        this.currentSceneId = 'current';
+        this.currentSubsceneId = this.currentSceneData.subScenes.find(ss => ss.isSelected)?.id || this.currentSubsceneId;
+      } else if (this.hasSubscene(previousSceneId, previousSubsceneId)) {
+        this.currentSceneId = previousSceneId;
+        this.currentSubsceneId = previousSubsceneId;
+      }
+
+      this.renderScenes();
+      this.renderSubscenes();
+    } catch (error) {
+      console.error('Failed to reload room config:', error);
+    }
+  }
+
+  // Players: drop scenes and subscenes missing from the host's latest list
+  removeHiddenScenes(visibleScenes) {
+    const visibleById = new Map(visibleScenes.map(scene => [scene.id, scene]));
+
+    this.roomConfig.scenes = this.roomConfig.scenes
+      .filter(scene => visibleById.has(scene.id))
+      .map(scene => {
+        const visibleSubscenes = visibleById.get(scene.id).subScenes || [];
+        return {
+          ...scene,
+          subScenes: scene.subScenes.filter(subscene =>
+            visibleSubscenes.some(visible => visible.id === subscene.id)
+          )
+        };
+      });
+  }
+
+  // Players: if the scene they were looking at was hidden, move them to one they can see
+  ensureVisibleView() {
+    if (this.currentSceneId === 'current' && this.currentSceneData) return;
+    if (this.hasSubscene(this.currentSceneId, this.currentSubsceneId)) return;
+
+    const selectedSubscene = this.currentSceneData?.subScenes.find(ss => ss.isSelected);
+    const firstVisibleScene = this.roomConfig.scenes.find(scene => scene.isAvailable && scene.subScenes.length > 0);
+
+    if (selectedSubscene) {
+      this.currentSceneId = 'current';
+      this.currentSubsceneId = selectedSubscene.id;
+    } else if (firstVisibleScene) {
+      this.currentSceneId = firstVisibleScene.id;
+      this.currentSubsceneId = firstVisibleScene.subScenes[0].id;
+    } else {
+      this.currentSceneId = null;
+      this.currentSubsceneId = null;
+      const display = document.getElementById('scene-resource-display');
+      if (display) {
+        display.innerHTML = `<p class="placeholder">${escapeHtml(i18n.t('room.noSceneResource'))}</p>`;
+      }
+    }
+  }
+
   initializeWithConfig() {
+    // Players get only the scenes they may see; an empty list stays empty
+    if (!this.isHost && !Array.isArray(this.roomConfig.scenes)) {
+      this.roomConfig.scenes = [];
+    }
+
     // Ensure default structure
-    if (!this.roomConfig.scenes || this.roomConfig.scenes.length === 0) {
+    if (this.isHost && (!this.roomConfig.scenes || this.roomConfig.scenes.length === 0)) {
       this.roomConfig.scenes = [{
         id: 'default',
         name: 'Default Scene',
@@ -954,7 +1064,7 @@ class RoomEditor {
           <button id="change-resource-btn" class="secondary-btn">${i18n.t('room.changeImage')}</button>
           <button id="remove-resource-btn" class="secondary-btn">${i18n.t('room.removeImage')}</button>
           ${currentSubscene.isMap ? `<button id="reset-icons-btn" class="secondary-btn">Reset Icons</button>` : ''}
-          ${currentSubscene.resourceName ? `<span class="resource-info">${currentSubscene.resourceName} (${this.formatFileSize(currentSubscene.resourceSize)})</span>` : ''}
+          ${currentSubscene.resourceName ? `<span class="resource-info">${escapeHtml(currentSubscene.resourceName)} (${escapeHtml(this.formatFileSize(currentSubscene.resourceSize))})</span>` : ''}
         `;
         display.appendChild(toolbar);
         
@@ -1619,15 +1729,17 @@ class RoomEditor {
     const body = document.body;
     if (!body) return;
 
-    if (this.roomConfig?.backgroundImage) {
+    const background = cssImageUrl(this.roomConfig?.backgroundImage);
+
+    if (background) {
       body.classList.add('has-background');
-      
+
       // Apply to body::before pseudo-element via CSS
       const style = document.createElement('style');
       style.id = 'room-bg-style';
       style.textContent = `
         body::before {
-          background-image: url(${this.roomConfig.backgroundImage}) !important;
+          background-image: ${background} !important;
         }
       `;
       
@@ -1943,10 +2055,10 @@ class RoomEditor {
       c.user_id === position.username
     );
 
-    const portrait = character?.character_data?.investigatorInfo?.portrait;
-    
+    const portrait = cssImageUrl(character?.character_data?.investigatorInfo?.portrait);
+
     if (portrait) {
-      icon.style.backgroundImage = `url(${portrait})`;
+      icon.style.backgroundImage = portrait;
       icon.style.backgroundSize = 'cover';
       icon.style.backgroundPosition = 'center';
     } else {

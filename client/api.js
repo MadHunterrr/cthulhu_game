@@ -28,7 +28,10 @@ class API {
     const data = await response.json();
 
     if (!response.ok) {
-      throw new Error(data.error || 'Request failed');
+      const error = new Error(data.error || 'Request failed');
+      error.status = response.status;
+      error.code = data.code;
+      throw error;
     }
 
     return data;
@@ -102,9 +105,18 @@ class API {
     return this.request(`/rooms/key/${roomKey}`);
   }
 
-  async joinRoom(roomId) {
+  async joinRoom(roomId, roomKey = null) {
     return this.request(`/rooms/${roomId}/join`, {
-      method: 'POST'
+      method: 'POST',
+      body: JSON.stringify({ roomKey })
+    });
+  }
+
+  // Join as a guest. guestToken (if any) reclaims the guest's earlier character.
+  async joinAsGuest(roomKey, nickname, guestToken = null) {
+    return this.request(`/rooms/key/${encodeURIComponent(roomKey)}/guest`, {
+      method: 'POST',
+      body: JSON.stringify({ nickname, guestToken })
     });
   }
 
@@ -147,13 +159,6 @@ class API {
     return this.request(`/rooms/${roomId}/characters/my-character`);
   }
 
-  async getOrCreateAnonymousCharacter(roomId, displayName) {
-    return this.request(`/rooms/${roomId}/characters/anonymous`, {
-      method: 'POST',
-      body: JSON.stringify({ displayName })
-    });
-  }
-
   async createCharacter(roomId, characterData, characterType = 'player') {
     return this.request(`/rooms/${roomId}/characters`, {
       method: 'POST',
@@ -165,13 +170,6 @@ class API {
     return this.request(`/rooms/${roomId}/characters/${characterId}`, {
       method: 'PUT',
       body: JSON.stringify({ characterData })
-    });
-  }
-
-  async updateAnonymousCharacter(roomId, characterId, characterData, displayName) {
-    return this.request(`/rooms/${roomId}/characters/${characterId}/anonymous`, {
-      method: 'PUT',
-      body: JSON.stringify({ characterData, displayName })
     });
   }
 
