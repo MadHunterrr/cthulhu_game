@@ -129,9 +129,7 @@
             <!-- Scene Tabs (Top) -->
             <div id="scene-tabs" class="scene-tabs">
               <div class="tabs-container">
-                <button class="tab-btn active" data-scene-id="default">
-                  <span>Default Scene</span>
-                </button>
+                <!-- Scene tabs are generated here once the room has loaded -->
                 <button id="add-scene-btn" class="tab-btn add-btn hidden" title="Add Scene">+</button>
               </div>
             </div>
@@ -140,9 +138,7 @@
             <div class="scene-content-wrapper">
               <!-- SubScene Tabs (Left) -->
               <div id="subscene-tabs" class="subscene-tabs">
-                <button class="tab-btn vertical active" data-subscene-id="default">
-                  <span>Main</span>
-                </button>
+                <!-- Subscene tabs are generated here once the room has loaded -->
                 <button id="add-subscene-btn" class="tab-btn vertical add-btn hidden" title="Add SubScene">+</button>
               </div>
 
@@ -150,7 +146,7 @@
               <div id="scene-canvas">
                 <div id="scene-resource-display">
                   <!-- Scene resource (image/map) will be displayed here -->
-                  <p class="placeholder" data-i18n="room.scenePlaceholder">Scene area - map will be displayed here</p>
+                  <p class="placeholder" data-i18n="room.loadingRoom">Loading room...</p>
                 </div>
               </div>
             </div>

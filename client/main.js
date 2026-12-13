@@ -37,6 +37,8 @@ function init() {
   setupAuthListeners();
   setupRoomListeners();
   setupSessionHandlers();
+  // The room's Scenes / Player Cards tabs work from the start, not only once a room has loaded
+  characterSheet.bindPageListeners();
   // Don't call setupSocketListeners here - it will be called after socket connects
 
   // Check for stored token
@@ -672,7 +674,17 @@ function showRoomSelection() {
   roomView.classList.add('hidden');
 }
 
+// Entering a room: nothing of the previous room stays on screen (its tabs and dice would act
+// on a room the page has not loaded). The room's own content comes with its state (room:state).
+function resetRoomView() {
+  roomEditor.showLoading();
+  characterSheet.showLoading();
+  document.getElementById('participants-list').innerHTML = '';
+  document.getElementById('dice-results').innerHTML = '';
+}
+
 function showRoomView(isHost = false) {
+  resetRoomView();
   roomSelection.classList.add('hidden');
   roomView.classList.remove('hidden');
   
@@ -696,6 +708,7 @@ function showRoomView(isHost = false) {
 
 function showRoomViewAnonymous() {
   console.log('showRoomViewAnonymous called with currentRoom:', currentRoom);
+  resetRoomView();
   
   quickJoinSection.classList.add('hidden');
   mainSection.classList.remove('hidden');

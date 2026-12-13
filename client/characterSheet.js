@@ -92,9 +92,9 @@ class CharacterSheet {
     return this.ownCharacterId !== null && character.id === this.ownCharacterId;
   }
 
-  // init runs on every room:state (each join and each reconnect), listeners must not pile up
-  setupEventListeners() {
-    // Tab switching: the tabs exist for the app's whole life, bind once
+  // The page's own elements (tabs, sheet container) exist for the app's whole life: main.js
+  // binds them once at start, so the tabs work before a room's state has arrived
+  bindPageListeners() {
     if (!this.domListenersBound) {
       this.domListenersBound = true;
 
@@ -125,6 +125,11 @@ class CharacterSheet {
         }
       });
     }
+  }
+
+  // init runs on every room:state (each join and each reconnect), listeners must not pile up
+  setupEventListeners() {
+    this.bindPageListeners();
 
     // Socket listeners: once per socket (guests get a new socket per join)
     if (this.listenersSocket === socketClient.socket) return;
@@ -1746,6 +1751,18 @@ class CharacterSheet {
     }
 
     return data;
+  }
+
+  // Entering a room, before its state arrives: it opens on its scenes, and nothing of
+  // the previous room's characters is shown
+  showLoading() {
+    this.hideCharacters();
+
+    const list = document.getElementById('character-list');
+    if (list) list.innerHTML = `<p class="placeholder">${esc(i18n.t('room.loadingRoom'))}</p>`;
+
+    const container = document.getElementById('character-sheet-container');
+    if (container) container.innerHTML = `<p class="placeholder">${esc(i18n.t('room.selectCharacter'))}</p>`;
   }
 
   showCharacters() {

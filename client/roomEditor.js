@@ -1533,6 +1533,22 @@ class RoomEditor {
     }
   }
 
+  // Entering a room, before its state arrives (see main.js): no tabs, dice or picture
+  // of a previous room, which would act on a room the page has not loaded
+  showLoading() {
+    document.querySelectorAll('#scene-tabs .tab-btn:not(.add-btn), #subscene-tabs .tab-btn:not(.add-btn)')
+      .forEach(tab => tab.remove());
+
+    const diceButtons = document.getElementById('dice-buttons');
+    if (diceButtons) diceButtons.innerHTML = '';
+
+    const display = document.getElementById('scene-resource-display');
+    if (display) {
+      display.removeAttribute('data-zoom-hint');
+      display.innerHTML = `<p class="placeholder">${escapeHtml(i18n.t('room.loadingRoom'))}</p>`;
+    }
+  }
+
   cleanup() {
     // Leave editor mode, so the next room starts in view mode
     if (this.isEditorMode) {
