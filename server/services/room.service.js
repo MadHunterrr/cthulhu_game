@@ -2,6 +2,7 @@ import db from '../db/index.js';
 import { logger } from '../utils/logger.js';
 import { USER_ROLES } from '../utils/constants.js';
 import fs from 'fs';
+import { randomInt } from 'crypto';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
@@ -18,12 +19,13 @@ try {
   logger.error('Failed to load character template:', error);
 }
 
-// Generate a unique room key
+// Generate a unique room key. The key is the room's password: it comes from a secure
+// random source, since Math.random's next values can be worked out from earlier ones.
 const generateRoomKey = () => {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // Exclude ambiguous characters
   let key = '';
   for (let i = 0; i < 8; i++) {
-    key += chars.charAt(Math.floor(Math.random() * chars.length));
+    key += chars.charAt(randomInt(chars.length));
   }
   return key;
 };

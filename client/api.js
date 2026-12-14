@@ -38,6 +38,7 @@ class API {
       const error = new Error(data.error || 'Request failed');
       error.status = response.status;
       error.code = data.code;
+      error.retryAfter = data.retryAfter;
 
       // Only if the token is still the current one: an old request must not end a new session
       if (response.status === 401 && data.code === TOKEN_INVALID && sentToken && sentToken === this.token) {

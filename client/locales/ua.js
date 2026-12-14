@@ -242,6 +242,7 @@ export const ua = {
     joined: "приєднався",
     loginSuccessful: "Вхід успішний",
     loginFailed: "Помилка входу",
+    tooManyAttempts: "Забагато спроб. Спробуйте ще раз через {minutes} хв.",
     registerSuccessful: "Реєстрація успішна! Будь ласка, увійдіть.",
     registerFailed: "Помилка реєстрації",
     roomCreated: "Кімнату створено! Ключ:",

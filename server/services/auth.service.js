@@ -1,10 +1,9 @@
 import bcrypt from 'bcrypt';
-import jwt from 'jsonwebtoken';
 import db from '../db/index.js';
 import { logger } from '../utils/logger.js';
+import { signUserToken } from '../utils/tokens.js';
 
 const SALT_ROUNDS = 10;
-const TOKEN_EXPIRY = '24h';
 
 export const registerUser = async (username, email, password) => {
   if (!username || !email || !password) {
@@ -35,50 +34,33 @@ export const registerUser = async (username, email, password) => {
   }
 };
 
+// Checked when there is no such user, so that the answer takes as long as for a wrong
+// password and does not tell which user names exist
+const unknownUserHash = bcrypt.hash('no such user', SALT_ROUNDS);
+
+// The session for this user name and password, or null if they do not match
 export const loginUser = async (username, password) => {
-  if (!username || !password) {
-    throw new Error('Username and password are required');
+  const result = await db.query(
+    'SELECT id, username, email, password_hash FROM users WHERE username = $1',
+    [username]
+  );
+  const user = result.rows[0];
+
+  const isValid = await bcrypt.compare(password, user ? user.password_hash : await unknownUserHash);
+  if (!user || !isValid) {
+    return null;
   }
 
-  try {
-    // Get user
-    const result = await db.query(
-      'SELECT id, username, email, password_hash FROM users WHERE username = $1',
-      [username]
-    );
+  logger.info('User logged in:', username);
 
-    if (result.rows.length === 0) {
-      throw new Error('Invalid username or password');
+  return {
+    token: signUserToken({ userId: user.id, username: user.username }),
+    user: {
+      id: user.id,
+      username: user.username,
+      email: user.email
     }
-
-    const user = result.rows[0];
-
-    // Verify password
-    const isValid = await bcrypt.compare(password, user.password_hash);
-    if (!isValid) {
-      throw new Error('Invalid username or password');
-    }
-
-    // Generate JWT
-    const token = jwt.sign(
-      { userId: user.id, username: user.username },
-      process.env.JWT_SECRET,
-      { expiresIn: TOKEN_EXPIRY }
-    );
-
-    logger.info('User logged in:', username);
-
-    return {
-      token,
-      user: {
-        id: user.id,
-        username: user.username,
-        email: user.email
-      }
-    };
-  } catch (error) {
-    throw error;
-  }
+  };
 };
 
 export const getUserById = async (userId) => {

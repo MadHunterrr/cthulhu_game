@@ -8,6 +8,7 @@ import { logger } from '../utils/logger.js';
 import { getIO } from '../socket/index.js';
 import { broadcastCharacter, emitPerViewer, roomChannel } from '../socket/broadcast.js';
 import { signGuestToken, verifyToken, isGuestPayload } from '../utils/tokens.js';
+import { limits, requestAddress, sendTooManyAttempts } from '../utils/rateLimit.js';
 import {
   characterViewFor,
   filterConfigForPlayer,
@@ -31,6 +32,20 @@ const isPlainObject = (value) =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
 const sendError = (res, status, error, extra = {}) => res.status(status).json({ error, ...extra });
+
+// A room key is the room's password, so wrong keys are limited per address (see
+// utils/rateLimit.js). Counts the attempt and returns the address, whose attempt is given
+// back once the key turns out right; or answers 429 and returns null.
+const takeRoomKeyAttempt = (req, res) => {
+  const address = requestAddress(req);
+  const attempt = limits.roomKey.take(address);
+  if (!attempt.allowed) {
+    logger.warn('Room key attempts limit reached:', { address });
+    sendTooManyAttempts(res, attempt.retryAfter);
+    return null;
+  }
+  return address;
+};
 
 const broadcastCharacterSafe = (room, event, character) => {
   try {
@@ -151,12 +166,16 @@ const isNicknameTaken = async (roomId, nickname) => {
 
 // Get room info by unique key (no auth required)
 router.get('/key/:roomKey', async (req, res) => {
+  const address = takeRoomKeyAttempt(req, res);
+  if (!address) return;
+
   try {
     const room = await roomService.getRoomByKey(req.params.roomKey);
 
     if (!room) {
       return sendError(res, HTTP_STATUS.NOT_FOUND, 'Room not found');
     }
+    limits.roomKey.giveBack(address);
 
     const participants = await roomService.getRoomParticipants(room.id);
 
@@ -187,10 +206,14 @@ router.post('/key/:roomKey/guest', async (req, res) => {
         `Nickname must be between 1 and ${MAX_NICKNAME_LENGTH} characters`);
     }
 
+    const address = takeRoomKeyAttempt(req, res);
+    if (!address) return;
+
     const room = await roomService.getRoomByKey(req.params.roomKey);
     if (!room) {
       return sendError(res, HTTP_STATUS.NOT_FOUND, 'Room not found');
     }
+    limits.roomKey.giveBack(address);
 
     let character = await findOwnGuestCharacter(req.body.guestToken, room.id, nickname);
     let created = false;
@@ -481,10 +504,14 @@ router.post('/:roomId/join', async (req, res) => {
 
     const alreadyJoined = await roomService.isUserInRoom(room.id, req.user.id);
     if (!alreadyJoined) {
+      const address = takeRoomKeyAttempt(req, res);
+      if (!address) return;
+
       const roomKey = typeof req.body?.roomKey === 'string' ? req.body.roomKey.toUpperCase() : '';
       if (roomKey !== room.unique_key) {
         return sendError(res, HTTP_STATUS.FORBIDDEN, 'A valid room key is required to join this room');
       }
+      limits.roomKey.giveBack(address);
     }
 
     const participant = await roomService.joinRoom(room.id, req.user.id);

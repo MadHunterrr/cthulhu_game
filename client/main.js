@@ -81,6 +81,14 @@ function setupQuickJoinListeners() {
   });
 }
 
+// After too many wrong passwords or room keys, the server says how long to wait
+// (see server/utils/rateLimit.js). Null for other errors.
+function tooManyAttemptsMessage(error) {
+  if (error?.code !== 'TOO_MANY_ATTEMPTS') return null;
+  const minutes = Math.max(1, Math.ceil((Number(error.retryAfter) || 60) / 60));
+  return i18n.t('messages.tooManyAttempts', { minutes });
+}
+
 async function handleQuickJoin() {
   const nickname = document.getElementById('quick-nickname').value.trim();
   const roomKey = document.getElementById('quick-room-key').value.trim().toUpperCase();
@@ -134,7 +142,7 @@ async function handleQuickJoin() {
   } catch (error) {
     const message = error.code === 'NICKNAME_TAKEN'
       ? i18n.t('messages.nicknameTaken')
-      : (error.message || i18n.t('messages.failedToJoinRoom'));
+      : (tooManyAttemptsMessage(error) || error.message || i18n.t('messages.failedToJoinRoom'));
     showMessage(message, 'error');
   }
 }
@@ -177,7 +185,7 @@ async function handleLogin() {
     setupSocketListeners();
     showMessage(i18n.t('messages.loginSuccessful'), 'success');
   } catch (error) {
-    showMessage(error.message || i18n.t('messages.loginFailed'), 'error');
+    showMessage(tooManyAttemptsMessage(error) || error.message || i18n.t('messages.loginFailed'), 'error');
   }
 }
 
@@ -193,7 +201,7 @@ async function handleRegister() {
     registerForm.classList.add('hidden');
     loginForm.classList.remove('hidden');
   } catch (error) {
-    showMessage(error.message || i18n.t('messages.registerFailed'), 'error');
+    showMessage(tooManyAttemptsMessage(error) || error.message || i18n.t('messages.registerFailed'), 'error');
   }
 }
 
@@ -648,7 +656,7 @@ function setupSocketListeners() {
   });
 
   socket.onError((data) => {
-    showMessage(data.message, 'error');
+    showMessage(tooManyAttemptsMessage(data) || data.message, 'error');
   });
 }
 

@@ -231,6 +231,7 @@ export const en = {
     joined: "Joined",
     loginSuccessful: "Login successful",
     loginFailed: "Login failed",
+    tooManyAttempts: "Too many attempts. Try again in {minutes} min.",
     registerSuccessful: "Registration successful! Please login.",
     registerFailed: "Registration failed",
     roomCreated: "Room created! Key:",

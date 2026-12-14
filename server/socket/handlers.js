@@ -5,6 +5,7 @@ import { SOCKET_EVENTS } from '../utils/constants.js';
 import { filterRoomForViewer, filterScenesForPlayer } from '../services/visibility.service.js';
 import { emitPerViewer, roomChannel } from './broadcast.js';
 import { roomImageName } from '../services/image.service.js';
+import { limits, socketAddress, tooManyAttemptsMessage, TOO_MANY_ATTEMPTS } from '../utils/rateLimit.js';
 
 // Same fallback the client uses when a room has no dice configured
 const DEFAULT_DICE = [100, 20, 10, 8, 6, 4];
@@ -23,7 +24,7 @@ const parseRoomId = (value) => {
 const isShortString = (value, maxLength) =>
   typeof value === 'string' && value.length > 0 && value.length <= maxLength;
 
-const emitError = (socket, message) => socket.emit(SOCKET_EVENTS.ERROR, { message });
+const emitError = (socket, message, extra = {}) => socket.emit(SOCKET_EVENTS.ERROR, { message, ...extra });
 
 const isInRoom = (socket, roomId) => roomId !== null && socket.rooms.has(roomChannel(roomId));
 
@@ -90,6 +91,28 @@ const leaveRoom = async (socket, io, roomId) => {
   await broadcastParticipants(io, roomId);
 };
 
+// The room with this key, for a registered user. A room key is the room's password, so
+// wrong keys are limited per address, as over HTTP (see utils/rateLimit.js). Null (and an
+// error sent to the socket) if there is no such room or the address has to wait.
+const findRoomByKeyLimited = async (socket, roomKey) => {
+  const address = socketAddress(socket);
+  const attempt = limits.roomKey.take(address);
+  if (!attempt.allowed) {
+    logger.warn('Room key attempts limit reached:', { address, socketId: socket.id });
+    emitError(socket, tooManyAttemptsMessage(attempt.retryAfter),
+      { code: TOO_MANY_ATTEMPTS, retryAfter: attempt.retryAfter });
+    return null;
+  }
+
+  const room = await roomService.getRoomByKey(roomKey);
+  if (!room) {
+    emitError(socket, 'Invalid room key');
+    return null;
+  }
+  limits.roomKey.giveBack(address);
+  return room;
+};
+
 export const handleJoinRoom = async (socket, io, data = {}) => {
   try {
     const { roomId, roomKey } = data;
@@ -102,10 +125,20 @@ export const handleJoinRoom = async (socket, io, data = {}) => {
         emitError(socket, 'Invalid room key');
         return;
       }
-      room = await roomService.getRoomByKey(roomKey);
-      if (!room) {
-        emitError(socket, 'Invalid room key');
-        return;
+
+      if (socket.isGuest) {
+        // A guest token is for one room, so the key is compared with that room's only: the
+        // answer tells nothing about other rooms' keys and needs no attempt limit. A guest
+        // sends it on every reconnect, and must not be shut out by others' wrong keys.
+        const ownRoom = await roomService.getRoomById(socket.guestRoomId);
+        if (!ownRoom || ownRoom.unique_key !== roomKey.toUpperCase()) {
+          emitError(socket, 'Access denied to this room');
+          return;
+        }
+        room = ownRoom;
+      } else {
+        room = await findRoomByKeyLimited(socket, roomKey);
+        if (!room) return;
       }
     } else if (roomId) {
       // Join by room ID (registered participants only)
