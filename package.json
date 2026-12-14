@@ -8,7 +8,8 @@
     "start": "node server/index.js",
     "dev": "node --watch server/index.js",
     "db:setup": "node server/db/setup.js",
-    "test": "node tests/run.js"
+    "test": "node tests/run.js",
+    "lint": "eslint ."
   },
   "keywords": [
     "vtt",
@@ -27,8 +28,10 @@
     "socket.io": "^4.6.1"
   },
   "devDependencies": {
-    "eslint": "^8.56.0",
-    "puppeteer-core": "^23.11.1",
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.0",
+    "puppeteer-core": "^26.1.0",
     "socket.io-client": "^4.8.3"
   }
 }

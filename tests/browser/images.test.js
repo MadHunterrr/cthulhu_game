@@ -1,7 +1,7 @@
 // ---------- room images as files: migration, HTTP, access, cleanup ----------
 // Run: node tests/browser/images.test.js. Needs a fresh test DB.
 import { io as ioClient } from 'socket.io-client';
-import { existsSync, readFileSync, readdirSync, mkdirSync, rmSync, utimesSync, writeFileSync } from 'fs';
+import { existsSync, readFileSync, mkdirSync, rmSync, utimesSync, writeFileSync } from 'fs';
 import {
   BASE, TMP, UPLOADS_DIR, LOG, PNG_PATH, sleep, check, crash,
   finish, sql, startServer, stopServer, png, launchBrowser, newPage, click,

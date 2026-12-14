@@ -1,5 +1,19 @@
 import { i18n } from './i18n.js';
 
+// Developer messages in the browser console, shown only after
+// localStorage.setItem('debug', '1') and a reload
+let debugOn = null;
+export function debugLog(...args) {
+  if (debugOn === null) {
+    try {
+      debugOn = Boolean(globalThis.localStorage?.getItem('debug'));
+    } catch {
+      debugOn = false;
+    }
+  }
+  if (debugOn) console.log(...args);
+}
+
 // Escapes a value for use inside HTML text or a quoted HTML attribute
 export function escapeHtml(value) {
   if (value === null || value === undefined) return '';

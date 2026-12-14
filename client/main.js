@@ -4,7 +4,7 @@ import { i18n } from './i18n.js';
 import { roomEditor } from './roomEditor.js';
 import { characterSheet } from './characterSheet.js';
 import { worldManager } from './worldManager.js';
-import { escapeHtml, isTokenExpired } from './utils.js';
+import { escapeHtml, isTokenExpired, debugLog } from './utils.js';
 
 // State
 let currentUser = null;
@@ -14,6 +14,7 @@ let isAnonymous = false;
 let anonymousNickname = null;
 let guestCharacterId = null;
 let guestTokenKey = null; // localStorage key of the current guest token
+let deletingRoomId = null; // the room this page is deleting (see handleDeleteRoom)
 
 // Room list: all of the host's rooms, and the world filter set by "View rooms"
 let myRooms = [];
@@ -467,25 +468,50 @@ async function handleDeleteRoom() {
     return;
   }
 
+  const roomId = currentRoom.id;
+  // The server tells everyone in the room it is gone (room:deleted), this page too
+  deletingRoomId = roomId;
+
   try {
     // Delete the room via API
-    await api.deleteRoom(currentRoom.id);
-    
-    // Disconnect from socket
-    socket.leaveRoom(currentRoom.id);
-    roomEditor.cleanup();
-    characterSheet.cleanup();
+    await api.deleteRoom(roomId);
+
+    // Unless the page has already left it meanwhile
+    if (currentRoom && currentRoom.id === roomId) {
+      socket.leaveRoom(roomId);
+      roomEditor.cleanup();
+      characterSheet.cleanup();
+      currentRoom = null;
+      showRoomSelection();
+    }
 
     showMessage(i18n.t('messages.roomDeleted'), 'success');
 
-    currentRoom = null;
-
-    // Return to room list, without the deleted room
-    showRoomSelection();
+    // The room list, without the deleted room
     loadRooms();
   } catch (error) {
     showMessage(error.message || i18n.t('messages.failedToDeleteRoom'), 'error');
+  } finally {
+    deletingRoomId = null;
   }
+}
+
+// The host deleted the room this page is in (or its world): back to the room list, or for a
+// guest, whose session was for this room only, to the start screen
+function leaveDeletedRoom() {
+  if (isAnonymous) {
+    if (guestTokenKey) localStorage.removeItem(guestTokenKey);
+    resetToSignedOut();
+  } else {
+    // Not to be joined again after a reconnect
+    socket.leaveRoom(currentRoom.id);
+    roomEditor.cleanup();
+    characterSheet.cleanup();
+    currentRoom = null;
+    showRoomSelection();
+    loadRooms();
+  }
+  showMessage(i18n.t('messages.roomDeletedByHost'), 'error');
 }
 
 function handleRollDice(diceValue) {
@@ -504,12 +530,12 @@ function handleRollDice(diceValue) {
 
 // Socket listeners
 function setupSocketListeners() {
-  console.log('Setting up main socket listeners...');
+  debugLog('Setting up main socket listeners...');
   
   socket.onRoomState((data) => {
-    console.log('Room state received:', data);
-    console.log('Room unique_key:', data.room?.unique_key);
-    console.log('Is anonymous:', isAnonymous, 'currentUser:', currentUser);
+    debugLog('Room state received:', data);
+    debugLog('Room unique_key:', data.room?.unique_key);
+    debugLog('Is anonymous:', isAnonymous, 'currentUser:', currentUser);
     
     // Update current room data
     currentRoom = data.room;
@@ -518,17 +544,17 @@ function setupSocketListeners() {
     const roomNameEl = document.getElementById('room-name');
     const roomKeyEl = document.getElementById('room-key-value');
     
-    console.log('Room key element found:', !!roomKeyEl);
+    debugLog('Room key element found:', !!roomKeyEl);
     
     if (roomNameEl) {
       roomNameEl.textContent = data.room.name;
-      console.log('Set room name to:', data.room.name);
+      debugLog('Set room name to:', data.room.name);
     }
     
     if (roomKeyEl) {
       const keyValue = data.room.unique_key || '—';
       roomKeyEl.textContent = keyValue;
-      console.log('Set room key to:', keyValue);
+      debugLog('Set room key to:', keyValue);
     } else {
       console.error('Room key element not found!');
       showMessage(i18n.t('messages.roomKeyElementNotFound'), 'error');
@@ -542,7 +568,7 @@ function setupSocketListeners() {
     
     // Initialize room editor for all users with config
     const isHost = !isAnonymous && currentUser && data.room.host_id === currentUser.id;
-    console.log('Initializing roomEditor - isHost:', isHost, 'hasConfig:', !!data.config);
+    debugLog('Initializing roomEditor - isHost:', isHost, 'hasConfig:', !!data.config);
     
     // Show clear dice button for host
     const clearDiceBtn = document.getElementById('clear-dice-results-btn');
@@ -571,7 +597,7 @@ function setupSocketListeners() {
     // Initialize character sheet for all users (including anonymous)
     const charactersTab = document.getElementById('characters-tab');
     if (isAnonymous) {
-      console.log('Initializing for anonymous user with display name:', displayName);
+      debugLog('Initializing for anonymous user with display name:', displayName);
       roomEditor.init(data.room, false, data.config);
       roomEditor.setParticipants(data.participants);
       roomEditor.setCurrentUsername(displayName);
@@ -579,7 +605,7 @@ function setupSocketListeners() {
       if (charactersTab) charactersTab.style.display = 'block';
     } else if (currentUser && data.room.host_id === currentUser.id) {
       // Authenticated host
-      console.log('Initializing roomEditor for authenticated host');
+      debugLog('Initializing roomEditor for authenticated host');
       roomEditor.init(data.room, true, data.config);
       roomEditor.setParticipants(data.participants);
       roomEditor.setCurrentUsername(currentUser.username);
@@ -587,7 +613,7 @@ function setupSocketListeners() {
       if (charactersTab) charactersTab.style.display = 'block';
     } else {
       // Authenticated non-host
-      console.log('Initializing roomEditor for authenticated non-host');
+      debugLog('Initializing roomEditor for authenticated non-host');
       roomEditor.init(data.room, false, data.config);
       roomEditor.setParticipants(data.participants);
       roomEditor.setCurrentUsername(currentUser.username);
@@ -601,7 +627,7 @@ function setupSocketListeners() {
   });
 
   socket.onClearDiceResults(() => {
-    console.log('Clear dice results received');
+    debugLog('Clear dice results received');
     const resultsDiv = document.getElementById('dice-results');
     if (resultsDiv) {
       resultsDiv.innerHTML = '';
@@ -609,8 +635,9 @@ function setupSocketListeners() {
   });
 
   socket.onDicePermissionChanged((data) => {
-    console.log('Dice permission changed:', data.allowClientDiceRolls);
     updateDicePermissionUI(data.allowClientDiceRolls);
+    // The editor's copy of the config, which the host's page saves
+    if (roomEditor.roomConfig) roomEditor.roomConfig.allowClientDiceRolls = data.allowClientDiceRolls;
   });
 
   socket.onUserJoined((data) => {
@@ -629,7 +656,18 @@ function setupSocketListeners() {
   });
 
   socket.onNameChanged((data) => {
+    // Our own new name: tokens and rolls go by it
+    if (!isAnonymous && currentUser && data.userId === currentUser.id) {
+      currentUser.username = data.newName;
+      roomEditor.setCurrentUsername(data.newName);
+    }
     showMessage(`${data.oldName} ${i18n.t('messages.nameChanged')} ${data.newName}`, 'info');
+  });
+
+  socket.onRoomDeleted((data) => {
+    // The host who deleted it from this page is already leaving (handleDeleteRoom)
+    if (!currentRoom || currentRoom.id !== data.roomId || deletingRoomId === data.roomId) return;
+    leaveDeletedRoom();
   });
 
   socket.onCharacterCreated((data) => {
@@ -717,7 +755,7 @@ function showRoomView(isHost = false) {
 }
 
 function showRoomViewAnonymous() {
-  console.log('showRoomViewAnonymous called with currentRoom:', currentRoom);
+  debugLog('showRoomViewAnonymous called with currentRoom:', currentRoom);
   resetRoomView();
   
   quickJoinSection.classList.add('hidden');
@@ -741,18 +779,18 @@ function setupRoomKeyInfo()
   const roomNameEl = document.getElementById('room-name');
   const roomKeyEl = document.getElementById('room-key-value');
   
-  console.log('Found elements - name:', !!roomNameEl, 'key:', !!roomKeyEl);
+  debugLog('Found elements - name:', !!roomNameEl, 'key:', !!roomKeyEl);
   
   if (roomNameEl && currentRoom) {
     roomNameEl.textContent = currentRoom.name;
-    console.log('Set initial room name to:', currentRoom.name);
+    debugLog('Set initial room name to:', currentRoom.name);
   }
   
   if (roomKeyEl && currentRoom && currentRoom.unique_key) {
     roomKeyEl.textContent = currentRoom.unique_key;
-    console.log('Set initial room key to:', currentRoom.unique_key);
+    debugLog('Set initial room key to:', currentRoom.unique_key);
   } else {
-    console.log('Cannot set room key - element:', !!roomKeyEl, 'currentRoom:', !!currentRoom, 'unique_key:', currentRoom?.unique_key);
+    debugLog('Cannot set room key - element:', !!roomKeyEl, 'currentRoom:', !!currentRoom, 'unique_key:', currentRoom?.unique_key);
   }
   
   // Setup copy button
@@ -1031,14 +1069,7 @@ function handleUpdateDisplayName() {
     return;
   }
 
-  // Update current user name locally
-  if (isAnonymous) {
-    anonymousNickname = newName;
-  } else if (currentUser) {
-    currentUser.username = newName;
-  }
-
-  // Send update to server
+  // The page takes the name once the server agrees (user:nameChanged): it may be taken
   socket.updateDisplayName(currentRoom.id, newName);
 }
 

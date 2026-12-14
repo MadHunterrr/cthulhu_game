@@ -84,9 +84,10 @@ try {
   late.close();
 
   // ---- the name a roll was made with ----
-  player.emit('user:updateName', { roomId: room.id, newName: 'Carter' });
-  await next(player, 'user:nameChanged');
-  rolled.push(await roll(player, room.id, 'd8'));
+  // Only the host takes another name in the room
+  keeper.emit('user:updateName', { roomId: room.id, newName: 'Carter' });
+  await next(keeper, 'user:nameChanged');
+  rolled.push(await roll(keeper, room.id, 'd8'));
   await until(async () => (await kept(room.id)) === 4);
   // A roll kept before names were stored: the user's name
   await sql("INSERT INTO dice_rolls (room_id, user_id, dice_type, result) SELECT $1, id, 'd10', 7 FROM users WHERE username = 'keeper'", [room.id]);
@@ -94,7 +95,7 @@ try {
   sockets.push(renamed);
   const renamedHistory = (await join(renamed, { roomId: room.id }))?.diceHistory || [];
   check('H5 a roll after a rename has the new name, earlier ones keep theirs',
-    renamedHistory[1]?.username === 'investigator' && renamedHistory[3]?.username === 'Carter', JSON.stringify(brief(renamedHistory)));
+    renamedHistory[2]?.username === 'keeper' && renamedHistory[3]?.username === 'Carter', JSON.stringify(brief(renamedHistory)));
   check('H6 an old roll without a stored name takes the user\'s name', renamedHistory[4]?.username === 'keeper' && renamedHistory[4]?.result === 7, JSON.stringify(renamedHistory[4]));
   renamed.close();
 
@@ -123,7 +124,8 @@ try {
   const live = await roll(keeper, room.id, 'd20');
   check('H11 a new roll goes on top, the list stays at 10', await until(async () => {
     const now = await listed();
-    return now.length === 10 && now[0].startsWith('keeper') && now[0].endsWith(`: ${live.result}`);
+    // The keeper took the name Carter above
+    return now.length === 10 && now[0].startsWith('Carter ') && now[0].endsWith(`: ${live.result}`);
   }), JSON.stringify(await listed()));
 
   // ---- clearing ----

@@ -17,7 +17,8 @@ A real-time Virtual Tabletop application for Call of Cthulhu and other tabletop 
 
 ## Setup
 
-You need Node.js 18 or newer, and PostgreSQL 11 or newer with a user that has a password.
+You need Node.js 18 or newer (the tests and `npm run lint` need 22.12 or newer), and PostgreSQL 11
+or newer with a user that has a password.
 
 1. Install dependencies:
 ```bash
@@ -33,8 +34,9 @@ DB_NAME=cthulhu_vtt
 DB_USER=postgres
 DB_PASSWORD=<the database user's password>
 JWT_SECRET=<random string, at least 32 characters>
-# On a server: hides the debug log, which lists every database query
-# NODE_ENV=production
+# Optional: how much the server logs: error, warn, info (the default) or debug, which adds
+# every database query, token move and dice roll
+# LOG_LEVEL=info
 # Optional: where uploaded images are kept (default: ./uploads)
 # UPLOADS_DIR=/var/lib/cthulhu-vtt/uploads
 # Only behind a reverse proxy (nginx, a hosting platform's router): how many of them there are
@@ -84,6 +86,8 @@ npm start
 ```
 It writes `Server running on port 3000` once it is ready. While developing, `npm run dev`
 restarts it whenever a server file changes; changes to the client need only a page reload.
+Ctrl+C (or SIGTERM from a service manager) stops it, players connected or not: their pages
+lose the connection and wait for the server to come back.
 
 5. Open http://localhost:3000 in a browser. The server serves the client itself: opening
 `client/index.html` as a file does not work, because the page talks to the server it was loaded from.
@@ -97,6 +101,7 @@ npm test                      # every suite, a line for each
 npm test -- unit              # a group: unit, server or browser
 npm test -- scenes images     # suites by name
 node tests/browser/scenes.test.js   # one suite, with every check it makes
+npm run lint                  # ESLint's recommended rules, for the server, the page and the tests
 ```
 - `tests/unit`: functions of the client and server on their own.
 - `tests/server`: the API and sockets of a real server, and `npm run db:setup`.
@@ -119,7 +124,10 @@ suites waiting for messages to fade, as players see them.
 ## Development
 
 - Use `npm run dev` for auto-reload during development
-- Follow ESLint + Prettier compatible style
+- Check the code with `npm run lint` (ESLint's recommended rules)
+- `LOG_LEVEL=debug` in `.env` makes the server log every database query, token move and dice roll;
+  the page logs its own messages to the browser console after `localStorage.setItem('debug', '1')`
+  and a reload
 - Keep functions small and single-responsibility
 - Add TODO comments for incomplete features
 

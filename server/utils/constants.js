@@ -19,6 +19,8 @@ export const SOCKET_EVENTS = {
   JOIN_ROOM: 'room:join',
   LEAVE_ROOM: 'room:leave',
   ROOM_STATE: 'room:state',
+  // Server → everyone in a room its host deleted (or deleted with its world)
+  ROOM_DELETED: 'room:deleted',
 
   // Scene management
   SCENE_CHANGE: 'scene:change',

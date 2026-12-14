@@ -194,7 +194,7 @@ check('#7 position update into a room the socket is not in -> error', (await wai
 
 // names and leave events
 bobS.emit('user:updateName', { roomId: roomA.id, newName: 'Alice' });
-check('#7 guest cannot change display name', (await waitFor(bobS, 'error'))?.message === 'Guests cannot change their name');
+check('#7 guest cannot change display name', (await waitFor(bobS, 'error'))?.message === 'Only the host can change their name');
 atkS.emit('user:updateName', { roomId: roomA.id, newName: 'fake' });
 check('#7 name change into a room the socket is not in -> error', (await waitFor(atkS, 'error'))?.message === 'You are not in this room');
 const leftSpy = waitFor(aliceS, 'user:left', 800);

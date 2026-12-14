@@ -2,7 +2,7 @@
 import { api } from './api.js';
 import { i18n } from './i18n.js';
 import { socket as socketClient } from './socket.js';
-import { escapeHtml, cssImageUrl, safeImageUrl, ROOM_IMAGE_TYPES, isRoomImageType, uploadErrorMessage } from './utils.js';
+import { escapeHtml, cssImageUrl, safeImageUrl, ROOM_IMAGE_TYPES, isRoomImageType, uploadErrorMessage, debugLog } from './utils.js';
 
 class RoomEditor {
   constructor() {
@@ -79,12 +79,12 @@ class RoomEditor {
   }
 
   setupSocketListeners() {
-    console.log('Setting up socket listeners for room:', this.currentRoom?.id, 'isHost:', this.isHost);
-    console.log('Socket connected:', socketClient.connected);
+    debugLog('Setting up socket listeners for room:', this.currentRoom?.id, 'isHost:', this.isHost);
+    debugLog('Socket connected:', socketClient.connected);
     
     // Listen for current scene updates (what clients should see in Current tab)
     socketClient.onCurrentSceneUpdate(async (data) => {
-      console.log('Current scene update received:', data);
+      debugLog('Current scene update received:', data);
       const { sceneId, subsceneId } = data;
 
       if (!this.roomConfig) {
@@ -131,7 +131,7 @@ class RoomEditor {
     
     // Listen for scene list updates (availability changes)
     socketClient.onSceneListUpdate(async (data) => {
-      console.log('Scene list update received:', data);
+      debugLog('Scene list update received:', data);
       const { scenes } = data;
 
       if (!this.roomConfig || !scenes) {
@@ -175,7 +175,7 @@ class RoomEditor {
               // Update playerPositions from broadcast
               if (incomingSub.playerPositions !== undefined) {
                 existingSub.playerPositions = incomingSub.playerPositions;
-                console.log(`Updated playerPositions for ${existingScene.id}/${existingSub.id}:`, existingSub.playerPositions);
+                debugLog(`Updated playerPositions for ${existingScene.id}/${existingSub.id}:`, existingSub.playerPositions);
               }
               // Keep existing resource data
             }
@@ -195,14 +195,14 @@ class RoomEditor {
       const currentSubscene = this.getShownSubscene();
 
       if (currentSubscene?.isMap || !this.sameView(viewBefore, this.viewSnapshot())) {
-        console.log('Re-rendering map after scene list update');
+        debugLog('Re-rendering map after scene list update');
         this.displayCurrentResource();
       }
     });
     
     // Listen for player position updates
     socketClient.onPlayerPositionUpdate((data) => {
-      console.log('Player position update received:', data);
+      debugLog('Player position update received:', data);
       const { sceneId, subsceneId, username, x, y } = data;
       
       if (!this.roomConfig) return;
@@ -225,22 +225,16 @@ class RoomEditor {
       const existingPos = subscene.playerPositions.find(p => p.username === username);
       
       if (existingPos) {
-        console.log(`Updating existing position for ${username}: (${existingPos.x}, ${existingPos.y}) -> (${x}, ${y})`);
+        debugLog(`Updating existing position for ${username}: (${existingPos.x}, ${existingPos.y}) -> (${x}, ${y})`);
         existingPos.x = x;
         existingPos.y = y;
       } else {
-        console.log(`Adding new position for ${username}: (${x}, ${y})`);
+        debugLog(`Adding new position for ${username}: (${x}, ${y})`);
         subscene.playerPositions.push({ username, x, y });
       }
       
-      console.log(`Position updated in config. Scene ${sceneId}, Subscene ${subsceneId}:`, subscene.playerPositions);
-      
-      // If host, save the updated config to database
-      if (this.isHost) {
-        console.log('Host saving config after position update');
-        this.saveConfig();
-      }
-      
+      // The server has saved the move: nobody saves the config for it
+
       // Also update currentSceneData if this update is for the selected scene
       if (this.currentSceneId === 'current' && this.currentSceneData) {
         // Check if the updated scene is the one that's currently selected/displayed
@@ -258,7 +252,7 @@ class RoomEditor {
             } else {
               currentSubscene.playerPositions.push({ username, x, y });
             }
-            console.log('Also updated currentSceneData for selected scene:', currentSubscene.playerPositions);
+            debugLog('Also updated currentSceneData for selected scene:', currentSubscene.playerPositions);
           }
         }
       }
@@ -277,7 +271,7 @@ class RoomEditor {
       }
       
       if (isViewingThisScene) {
-        console.log('Currently viewing this scene, updating icon visually...');
+        debugLog('Currently viewing this scene, updating icon visually...');
         const transformContainer = document.querySelector('.resource-transform-container');
         if (transformContainer) {
           // Find the icon for this user (escape special characters in username)
@@ -292,24 +286,24 @@ class RoomEditor {
             const newLeft = x * scaleX;
             const newTop = y * scaleY;
             
-            console.log(`Updating icon for ${username}: natural(${x}, ${y}) -> rendered(${newLeft}, ${newTop}), scale(${scaleX}, ${scaleY})`);
+            debugLog(`Updating icon for ${username}: natural(${x}, ${y}) -> rendered(${newLeft}, ${newTop}), scale(${scaleX}, ${scaleY})`);
             
             icon.style.left = `${newLeft}px`;
             icon.style.top = `${newTop}px`;
           } else if (!icon) {
             // Icon doesn't exist, need to re-render all icons
-            console.log(`Icon not found for ${username}, re-rendering all icons`);
+            debugLog(`Icon not found for ${username}, re-rendering all icons`);
             this.displayCurrentResource();
           }
         }
       } else {
-        console.log('Not currently viewing this scene, skipping visual update');
+        debugLog('Not currently viewing this scene, skipping visual update');
       }
     });
     
     // Keep old scene:update listener for backward compatibility
     socketClient.onSceneUpdate((data) => {
-      console.log('Scene update received (legacy):', data);
+      debugLog('Scene update received (legacy):', data);
       const { sceneId, subsceneId, scenes } = data;
       
       if (!this.roomConfig) {
@@ -329,7 +323,7 @@ class RoomEditor {
           });
         });
         
-        console.log('Cached positions before merge:', Array.from(positionsCache.entries()));
+        debugLog('Cached positions before merge:', Array.from(positionsCache.entries()));
         
         // Replace scenes with new data
         this.roomConfig.scenes = scenes;
@@ -340,7 +334,7 @@ class RoomEditor {
             const cacheKey = `${scene.id}-${subscene.id}`;
             if (positionsCache.has(cacheKey)) {
               subscene.playerPositions = positionsCache.get(cacheKey);
-              console.log(`Restored positions for ${cacheKey}:`, subscene.playerPositions);
+              debugLog(`Restored positions for ${cacheKey}:`, subscene.playerPositions);
             }
           });
         });
@@ -368,7 +362,7 @@ class RoomEditor {
       this.currentSceneId = sceneId;
       this.currentSubsceneId = subsceneId;
       
-      console.log('After scene merge, current subscene isMap:', 
+      debugLog('After scene merge, current subscene isMap:', 
         this.roomConfig.scenes.find(s => s.id === sceneId)?.subScenes.find(ss => ss.id === subsceneId)?.isMap);
       
       if (!this.isHost) {
@@ -386,14 +380,14 @@ class RoomEditor {
         if (sceneWithSelected) {
           this.currentSceneData = JSON.parse(JSON.stringify(sceneWithSelected));
           this.currentSceneData.isCurrent = true;
-          console.log('Synced currentSceneData with selected scene:', sceneWithSelected.id);
+          debugLog('Synced currentSceneData with selected scene:', sceneWithSelected.id);
         }
       }
       
       this.displayCurrentResource();
     });
     
-    console.log('Socket listeners registered');
+    debugLog('Socket listeners registered');
   }
 
   hasSubscene(sceneId, subsceneId) {
@@ -1047,17 +1041,17 @@ class RoomEditor {
     
     // If switching to 'current' scene, sync currentSceneData with the selected scene
     if (sceneId === 'current') {
-      console.log('Switching to current scene, looking for selected scene...');
+      debugLog('Switching to current scene, looking for selected scene...');
       const sceneWithSelected = this.roomConfig.scenes.find(s => 
         s.subScenes.some(ss => ss.isSelected)
       );
-      console.log('Found scene with selected:', sceneWithSelected?.id, sceneWithSelected?.name);
+      debugLog('Found scene with selected:', sceneWithSelected?.id, sceneWithSelected?.name);
       if (sceneWithSelected) {
         const selectedSubscene = sceneWithSelected.subScenes.find(ss => ss.isSelected);
-        console.log('Selected subscene positions BEFORE sync:', selectedSubscene?.playerPositions);
+        debugLog('Selected subscene positions BEFORE sync:', selectedSubscene?.playerPositions);
         this.currentSceneData = JSON.parse(JSON.stringify(sceneWithSelected));
         this.currentSceneData.isCurrent = true;
-        console.log('Synced currentSceneData when switching to current scene:', sceneWithSelected.id, 'playerPositions:', this.currentSceneData.subScenes.find(ss => ss.isSelected)?.playerPositions);
+        debugLog('Synced currentSceneData when switching to current scene:', sceneWithSelected.id, 'playerPositions:', this.currentSceneData.subScenes.find(ss => ss.isSelected)?.playerPositions);
       } else {
         console.warn('No scene with selected subscene found!');
       }
@@ -1082,7 +1076,7 @@ class RoomEditor {
       if (sceneWithSelected) {
         this.currentSceneData = JSON.parse(JSON.stringify(sceneWithSelected));
         this.currentSceneData.isCurrent = true;
-        console.log('Synced currentSceneData in selectSubscene:', this.currentSceneData.subScenes.find(ss => ss.isSelected)?.playerPositions);
+        debugLog('Synced currentSceneData in selectSubscene:', this.currentSceneData.subScenes.find(ss => ss.isSelected)?.playerPositions);
       }
     }
     
@@ -1092,17 +1086,17 @@ class RoomEditor {
   displayCurrentResource() {
     // If displaying 'current' scene, sync currentSceneData with the selected scene first
     if (this.currentSceneId === 'current') {
-      console.log('Displaying current scene, syncing with selected scene...');
+      debugLog('Displaying current scene, syncing with selected scene...');
       const sceneWithSelected = this.roomConfig.scenes.find(s => 
         s.subScenes.some(ss => ss.isSelected)
       );
-      console.log('Found scene with selected:', sceneWithSelected?.id, sceneWithSelected?.name);
+      debugLog('Found scene with selected:', sceneWithSelected?.id, sceneWithSelected?.name);
       if (sceneWithSelected) {
         const selectedSubscene = sceneWithSelected.subScenes.find(ss => ss.isSelected);
-        console.log('Selected subscene positions BEFORE sync:', selectedSubscene?.playerPositions);
+        debugLog('Selected subscene positions BEFORE sync:', selectedSubscene?.playerPositions);
         this.currentSceneData = JSON.parse(JSON.stringify(sceneWithSelected));
         this.currentSceneData.isCurrent = true;
-        console.log('Synced currentSceneData:', this.currentSceneData.subScenes.find(ss => ss.isSelected)?.playerPositions);
+        debugLog('Synced currentSceneData:', this.currentSceneData.subScenes.find(ss => ss.isSelected)?.playerPositions);
       } else {
         console.warn('No scene with selected subscene found!');
       }
@@ -1125,7 +1119,7 @@ class RoomEditor {
       return;
     }
     
-    console.log(`displayCurrentResource: Scene ${this.currentSceneId}, Subscene ${this.currentSubsceneId} (${currentSubscene.name}), playerPositions:`, currentSubscene.playerPositions);
+    debugLog(`displayCurrentResource: Scene ${this.currentSceneId}, Subscene ${this.currentSubsceneId} (${currentSubscene.name}), playerPositions:`, currentSubscene.playerPositions);
     
     const display = document.getElementById('scene-resource-display');
     let transformContainer = null; // Declare at function scope
@@ -1162,14 +1156,14 @@ class RoomEditor {
       let iconsRendered = false;
       const renderIconsIfMap = () => {
         if (iconsRendered) {
-          console.log('Icons already rendered, skipping duplicate call');
+          debugLog('Icons already rendered, skipping duplicate call');
           return;
         }
         iconsRendered = true;
         
-        console.log('renderIconsIfMap called - isMap:', currentSubscene.isMap, 'hasContainer:', !!transformContainer);
+        debugLog('renderIconsIfMap called - isMap:', currentSubscene.isMap, 'hasContainer:', !!transformContainer);
         if (currentSubscene.isMap && transformContainer) {
-          console.log('Rendering player icons, positions:', currentSubscene.playerPositions);
+          debugLog('Rendering player icons, positions:', currentSubscene.playerPositions);
           this.renderPlayerIcons(transformContainer, currentSubscene);
           
           // Add double-click to move all icons (host only)
@@ -1184,7 +1178,7 @@ class RoomEditor {
             });
           }
         } else {
-          console.log('Not rendering icons - isMap:', currentSubscene.isMap);
+          debugLog('Not rendering icons - isMap:', currentSubscene.isMap);
         }
       };
       
@@ -1359,10 +1353,10 @@ class RoomEditor {
     const confirmed = confirm(i18n.t('messages.confirmResetIcons'));
     if (!confirmed) return;
     
-    console.log('=== RESET ICONS START ===');
-    console.log('Input subscene:', subscene.id, 'playerPositions:', subscene.playerPositions);
-    console.log('Current scene:', this.currentSceneId);
-    console.log('Participants:', this.participants);
+    debugLog('=== RESET ICONS START ===');
+    debugLog('Input subscene:', subscene.id, 'playerPositions:', subscene.playerPositions);
+    debugLog('Current scene:', this.currentSceneId);
+    debugLog('Participants:', this.participants);
     
     // Find the actual subscene in roomConfig.scenes (not in currentSceneData)
     let actualSubscene = null;
@@ -1370,7 +1364,7 @@ class RoomEditor {
       const found = scene.subScenes.find(ss => ss.id === subscene.id);
       if (found) {
         actualSubscene = found;
-        console.log('Found actualSubscene in scene:', scene.id);
+        debugLog('Found actualSubscene in scene:', scene.id);
         break;
       }
     }
@@ -1380,13 +1374,13 @@ class RoomEditor {
       return;
     }
     
-    console.log('Before clear - actualSubscene.playerPositions:', actualSubscene.playerPositions);
+    debugLog('Before clear - actualSubscene.playerPositions:', actualSubscene.playerPositions);
     
     // Clear all player positions from the actual subscene
     actualSubscene.playerPositions = [];
     actualSubscene._iconsReset = false; // Allow repopulation
     
-    console.log('After clear - actualSubscene.playerPositions:', actualSubscene.playerPositions);
+    debugLog('After clear - actualSubscene.playerPositions:', actualSubscene.playerPositions);
     
     // Recreate positions for active participants (excluding host)
     // Skip characters to only add current participants
@@ -1396,18 +1390,18 @@ class RoomEditor {
     // Set back to true to prevent auto-adding characters during render
     actualSubscene._iconsReset = true;
     
-    console.log('After ensurePlayerPositions - actualSubscene.playerPositions:', actualSubscene.playerPositions);
+    debugLog('After ensurePlayerPositions - actualSubscene.playerPositions:', actualSubscene.playerPositions);
     
     // Also update currentSceneData if viewing 'current' scene
     if (this.currentSceneId === 'current' && this.currentSceneData) {
       const currentSubscene = this.currentSceneData.subScenes.find(ss => ss.id === subscene.id);
       if (currentSubscene) {
-        console.log('Updating currentSceneData subscene');
+        debugLog('Updating currentSceneData subscene');
         currentSubscene.playerPositions = [];
         currentSubscene._iconsReset = false;
         this.ensurePlayerPositions(currentSubscene, true);
         currentSubscene._iconsReset = true;
-        console.log('currentSceneData subscene playerPositions:', currentSubscene.playerPositions);
+        debugLog('currentSceneData subscene playerPositions:', currentSubscene.playerPositions);
       }
     }
     
@@ -1526,15 +1520,15 @@ class RoomEditor {
       this.roomConfig.currentSceneId = this.currentSceneId;
       this.roomConfig.currentSubsceneId = this.currentSubsceneId;
       
-      console.log('saveConfig - scenes before save:');
+      debugLog('saveConfig - scenes before save:');
       this.roomConfig.scenes.forEach(scene => {
         scene.subScenes.forEach(ss => {
-          console.log(`  Scene ${scene.id}, Subscene ${ss.id}: ${ss.playerPositions?.length || 0} positions`);
+          debugLog(`  Scene ${scene.id}, Subscene ${ss.id}: ${ss.playerPositions?.length || 0} positions`);
         });
       });
       
       await api.updateRoomConfig(this.currentRoom.id, this.roomConfig);
-      console.log('Room config saved successfully');
+      debugLog('Room config saved successfully');
     } catch (error) {
       console.error('Failed to save room config:', error);
       alert(i18n.t('messages.failedToSaveConfig'));
@@ -1974,11 +1968,11 @@ class RoomEditor {
     const oldParticipants = this.participants || [];
     this.participants = participants || [];
     
-    console.log('setParticipants called. Old count:', oldParticipants.length, 'New count:', this.participants.length, 'isHost:', this.isHost);
+    debugLog('setParticipants called. Old count:', oldParticipants.length, 'New count:', this.participants.length, 'isHost:', this.isHost);
     
     // If host and participants changed, update positions for map subscenes
     if (this.isHost && this.roomConfig && oldParticipants.length !== this.participants.length) {
-      console.log('Participants changed, updating positions...');
+      debugLog('Participants changed, updating positions...');
       this.updateParticipantPositions();
     }
     
@@ -1990,7 +1984,7 @@ class RoomEditor {
       const currentSubscene = currentScene?.subScenes.find(ss => ss.id === this.currentSubsceneId);
       
       if (currentSubscene?.isMap) {
-        console.log('Re-rendering current map view after participant update');
+        debugLog('Re-rendering current map view after participant update');
         this.displayCurrentResource();
       }
     }
@@ -1999,7 +1993,7 @@ class RoomEditor {
   async updateParticipantPositions() {
     if (!this.isHost || !this.roomConfig) return;
     
-    console.log('updateParticipantPositions - currentUsername:', this.currentUsername, 'participants:', this.participants);
+    debugLog('updateParticipantPositions - currentUsername:', this.currentUsername, 'participants:', this.participants);
     
     let positionsUpdated = false;
     
@@ -2015,13 +2009,13 @@ class RoomEditor {
             // Skip if this is the host's username
             const isHostUser = (participant.username === this.currentUsername) || participant.isHost;
             if (isHostUser) {
-              console.log('Skipping host user:', participant.username);
+              debugLog('Skipping host user:', participant.username);
               return;
             }
             
             const existing = subscene.playerPositions.find(p => p.username === participant.username);
             if (!existing) {
-              console.log(`Adding position for new participant ${participant.username} in ${scene.id}/${subscene.id}`);
+              debugLog(`Adding position for new participant ${participant.username} in ${scene.id}/${subscene.id}`);
               subscene.playerPositions.push({
                 username: participant.username,
                 x: 500 + (Math.random() - 0.5) * 200,
@@ -2037,13 +2031,13 @@ class RoomEditor {
             // Remove if user left
             const stillExists = this.participants.some(p => p.username === pos.username);
             if (!stillExists) {
-              console.log(`Removing position for ${pos.username} (user left)`);
+              debugLog(`Removing position for ${pos.username} (user left)`);
               return false;
             }
             // Also remove if this is the host's position (cleanup)
             const isHostPos = pos.username === this.currentUsername;
             if (isHostPos) {
-              console.log(`Removing host position for ${pos.username}`);
+              debugLog(`Removing host position for ${pos.username}`);
               return false;
             }
             return true;
@@ -2087,10 +2081,10 @@ class RoomEditor {
   }
 
   renderPlayerIcons(transformContainer, subscene) {
-    console.log('renderPlayerIcons called, subscene:', subscene.name, 'positions:', subscene.playerPositions);
+    debugLog('renderPlayerIcons called, subscene:', subscene.name, 'positions:', subscene.playerPositions);
     // Remove existing icons
     const existingIcons = transformContainer.querySelectorAll('.player-icon');
-    console.log('Removing', existingIcons.length, 'existing icons');
+    debugLog('Removing', existingIcons.length, 'existing icons');
     existingIcons.forEach(icon => icon.remove());
 
     // Only auto-add positions if the array is empty and not explicitly reset
@@ -2099,17 +2093,17 @@ class RoomEditor {
         // First time setup - add participants and characters
         this.ensurePlayerPositions(subscene);
       } else {
-        console.log('No player positions to render (explicitly reset)');
+        debugLog('No player positions to render (explicitly reset)');
         return;
       }
     }
 
     if (!subscene.playerPositions || subscene.playerPositions.length === 0) {
-      console.log('No player positions to render');
+      debugLog('No player positions to render');
       return;
     }
 
-    console.log('Creating', subscene.playerPositions.length, 'player icons');
+    debugLog('Creating', subscene.playerPositions.length, 'player icons');
     subscene.playerPositions.forEach(pos => {
       // Skip host icon - check if this position is for the current user who is the host
       const isHostPosition = this.isHost && (pos.username === this.currentUsername);
@@ -2117,14 +2111,14 @@ class RoomEditor {
       const participantIsHost = participant && participant.isHost;
       
       if (isHostPosition || participantIsHost) {
-        console.log('Skipping host icon:', pos.username);
+        debugLog('Skipping host icon:', pos.username);
         return;
       }
       
       const icon = this.createPlayerIcon(pos, subscene, transformContainer);
       if (icon) {
         transformContainer.appendChild(icon);
-        console.log('Added icon for', pos.username, 'at', pos.x, pos.y);
+        debugLog('Added icon for', pos.username, 'at', pos.x, pos.y);
       }
     });
   }
@@ -2142,17 +2136,17 @@ class RoomEditor {
 
     // Add positions for all participants (except host)
     this.participants.forEach(participant => {
-      console.log('Checking participant:', participant.username, 'isHost:', participant.isHost);
+      debugLog('Checking participant:', participant.username, 'isHost:', participant.isHost);
       // Skip host - check if this is the current user and we are the host
       const isThisUserHost = this.isHost && (participant.username === this.currentUsername || participant.isHost);
       if (isThisUserHost) {
-        console.log('Skipping host:', participant.username);
+        debugLog('Skipping host:', participant.username);
         return;
       }
       
       const existing = subscene.playerPositions.find(p => p.username === participant.username);
       if (!existing) {
-        console.log('Adding position for participant:', participant.username);
+        debugLog('Adding position for participant:', participant.username);
         // Add with default position (in natural image coordinates - approximate center)
         subscene.playerPositions.push({
           username: participant.username,
@@ -2210,7 +2204,7 @@ class RoomEditor {
       const scaledX = position.x * scaleX;
       const scaledY = position.y * scaleY;
       
-      console.log(`Icon ${position.username}: natural(${position.x}, ${position.y}), img(${img.width}x${img.height}), naturalImg(${img.naturalWidth}x${img.naturalHeight}), scale(${scaleX}, ${scaleY}), rendered(${scaledX}, ${scaledY})`);
+      debugLog(`Icon ${position.username}: natural(${position.x}, ${position.y}), img(${img.width}x${img.height}), naturalImg(${img.naturalWidth}x${img.naturalHeight}), scale(${scaleX}, ${scaleY}), rendered(${scaledX}, ${scaledY})`);
       
       icon.style.left = `${scaledX}px`;
       icon.style.top = `${scaledY}px`;
@@ -2250,7 +2244,6 @@ class RoomEditor {
       isDraggingIcon = true;
       
       const iconRect = icon.getBoundingClientRect();
-      const containerRect = icon.parentElement.getBoundingClientRect();
       
       // Calculate offset from mouse position to icon's position within the transformed container
       offsetX = e.clientX - iconRect.left;
@@ -2326,35 +2319,15 @@ class RoomEditor {
           if (actualPos) {
             actualPos.x = x;
             actualPos.y = y;
-            console.log('Updated position in roomConfig.scenes:', actualSceneId, this.currentSubsceneId, position.username);
+            debugLog('Updated position in roomConfig.scenes:', actualSceneId, this.currentSubsceneId, position.username);
           }
         }
       }
 
-      // Only host can save config to database
-      // Others will still broadcast their position in real-time
-      if (this.isHost) {
-        this.saveConfig();
-      }
-      
-      // Determine the actual scene ID to broadcast
-      let broadcastSceneId = this.currentSceneId;
-      if (this.currentSceneId === 'current') {
-        // If viewing 'current' scene, find the actual selected scene ID
-        const selectedScene = this.roomConfig.scenes.find(s => 
-          s.subScenes.some(ss => ss.isSelected)
-        );
-        if (selectedScene) {
-          broadcastSceneId = selectedScene.id;
-        }
-      }
-      
-      console.log('Broadcasting position update:', broadcastSceneId, this.currentSubsceneId, position.username, x, y);
-      
-      // Broadcast position update to other clients
+      // The server saves the move and passes it on to the others
       socketClient.broadcastPlayerPosition(
         this.currentRoom.id,
-        broadcastSceneId,
+        actualSceneId,
         this.currentSubsceneId,
         position.username,
         x,
@@ -2390,14 +2363,17 @@ class RoomEditor {
         pos.y = naturalY + offsetY;
       });
       
-      // Save config first
-      this.saveConfig();
-      
-      // Then broadcast all position updates
+      // The "current" tab stands for the scene whose subscene is selected
+      let sceneId = this.currentSceneId;
+      if (sceneId === 'current') {
+        sceneId = this.roomConfig.scenes.find(s => s.subScenes.some(ss => ss.isSelected))?.id || sceneId;
+      }
+
+      // The server saves the moves and passes them on to the others
       subscene.playerPositions.forEach(pos => {
         socketClient.broadcastPlayerPosition(
           this.currentRoom.id,
-          this.currentSceneId,
+          sceneId,
           this.currentSubsceneId,
           pos.username,
           pos.x,

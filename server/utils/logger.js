@@ -1,19 +1,22 @@
-export const logger = {
-  info: (message, ...args) => {
-    console.log(`[INFO] ${new Date().toISOString()} -`, message, ...args);
-  },
+// LOG_LEVEL in .env: error, warn, info (the default) or debug. Debug adds every database
+// query, token move and dice roll.
+const LEVELS = { error: 0, warn: 1, info: 2, debug: 3 };
 
-  error: (message, ...args) => {
-    console.error(`[ERROR] ${new Date().toISOString()} -`, message, ...args);
-  },
+// Read on each message: this module may load before .env does
+const currentLevel = () => {
+  const configured = String(process.env.LOG_LEVEL || '').toLowerCase();
+  return Object.hasOwn(LEVELS, configured) ? LEVELS[configured] : LEVELS.info;
+};
 
-  warn: (message, ...args) => {
-    console.warn(`[WARN] ${new Date().toISOString()} -`, message, ...args);
-  },
-
-  debug: (message, ...args) => {
-    if (process.env.NODE_ENV !== 'production') {
-      console.debug(`[DEBUG] ${new Date().toISOString()} -`, message, ...args);
-    }
+const write = (name, print) => (message, ...args) => {
+  if (LEVELS[name] <= currentLevel()) {
+    print(`[${name.toUpperCase()}] ${new Date().toISOString()} -`, message, ...args);
   }
+};
+
+export const logger = {
+  error: write('error', console.error),
+  warn: write('warn', console.warn),
+  info: write('info', console.log),
+  debug: write('debug', console.debug)
 };

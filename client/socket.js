@@ -1,3 +1,5 @@
+import { debugLog } from './utils.js';
+
 // Socket.io client wrapper.
 // The server serves this client, so the socket connects to the page's own origin.
 
@@ -29,7 +31,7 @@ class SocketClient {
     socket.on('connect', () => {
       if (this.socket !== socket) return;
       this.connected = true;
-      console.log('Socket connected, socket ID:', socket.id);
+      debugLog('Socket connected, socket ID:', socket.id);
 
       // A new connection is a new server-side socket that is in no room yet
       if (this.activeRoom) {
@@ -45,7 +47,7 @@ class SocketClient {
     socket.on('disconnect', (reason) => {
       if (this.socket !== socket) return;
       this.connected = false;
-      console.log('Socket disconnected:', reason);
+      debugLog('Socket disconnected:', reason);
 
       // Our own disconnect() is not a lost connection; outside a room nobody needs to know
       if (reason !== 'io client disconnect' && this.activeRoom) {
@@ -94,7 +96,7 @@ class SocketClient {
   }
 
   emitJoin() {
-    console.log('Joining room:', this.activeRoom);
+    debugLog('Joining room:', this.activeRoom);
     this.socket.emit('room:join', this.activeRoom);
   }
 
@@ -130,7 +132,7 @@ class SocketClient {
       console.error('Cannot change scene: socket not initialized');
       return;
     }
-    console.log('Emitting scene:change:', { roomId, sceneId, subsceneId });
+    debugLog('Emitting scene:change:', { roomId, sceneId, subsceneId });
     this.socket.emit('scene:change', {
       roomId,
       sceneId,
@@ -143,7 +145,7 @@ class SocketClient {
       console.error('Cannot update current scene: socket not initialized');
       return;
     }
-    console.log('Emitting scene:current:', { roomId, sceneId, subsceneId });
+    debugLog('Emitting scene:current:', { roomId, sceneId, subsceneId });
     this.socket.emit('scene:current', {
       roomId,
       sceneId,
@@ -156,7 +158,7 @@ class SocketClient {
       console.error('Cannot update scene list: socket not initialized');
       return;
     }
-    console.log('Emitting scene:list:', { roomId, scenesCount: scenes.length });
+    debugLog('Emitting scene:list:', { roomId, scenesCount: scenes.length });
     this.socket.emit('scene:list', {
       roomId,
       scenes
@@ -169,7 +171,7 @@ class SocketClient {
       console.error('Cannot broadcast background: socket not initialized');
       return;
     }
-    console.log('Emitting room:backgroundUpdate:', { roomId });
+    debugLog('Emitting room:backgroundUpdate:', { roomId });
     this.socket.emit('room:backgroundUpdate', {
       roomId,
       backgroundImage
@@ -182,7 +184,7 @@ class SocketClient {
       console.error('Cannot broadcast player position: socket not initialized');
       return;
     }
-    console.log('Emitting player:positionUpdate:', { roomId, sceneId, subsceneId, username, x, y });
+    debugLog('Emitting player:positionUpdate:', { roomId, sceneId, subsceneId, username, x, y });
     this.socket.emit('player:positionUpdate', {
       roomId,
       sceneId,
@@ -199,9 +201,9 @@ class SocketClient {
       console.error('Cannot register room state listener: socket not initialized');
       return;
     }
-    console.log('Registering room:state listener');
+    debugLog('Registering room:state listener');
     this.socket.on('room:state', (data) => {
-      console.log('Socket received room:state event:', data);
+      debugLog('Socket received room:state event:', data);
       callback(data);
     });
   }
@@ -213,9 +215,9 @@ class SocketClient {
     }
     // Remove existing listeners to prevent duplicates
     this.socket.off('scene:update');
-    console.log('Registering scene:update listener');
+    debugLog('Registering scene:update listener');
     this.socket.on('scene:update', (data) => {
-      console.log('Socket received scene:update event:', data);
+      debugLog('Socket received scene:update event:', data);
       callback(data);
     });
   }
@@ -226,9 +228,9 @@ class SocketClient {
       return;
     }
     this.socket.off('scene:current');
-    console.log('Registering scene:current listener');
+    debugLog('Registering scene:current listener');
     this.socket.on('scene:current', (data) => {
-      console.log('Socket received scene:current event:', data);
+      debugLog('Socket received scene:current event:', data);
       callback(data);
     });
   }
@@ -239,9 +241,9 @@ class SocketClient {
       return;
     }
     this.socket.off('scene:list');
-    console.log('Registering scene:list listener');
+    debugLog('Registering scene:list listener');
     this.socket.on('scene:list', (data) => {
-      console.log('Socket received scene:list event:', data);
+      debugLog('Socket received scene:list event:', data);
       callback(data);
     });
   }
@@ -296,6 +298,12 @@ class SocketClient {
   onNameChanged(callback) {
     if (!this.socket) return;
     this.socket.on('user:nameChanged', callback);
+  }
+
+  // The host deleted the room (or its world); the server has already taken this socket out
+  onRoomDeleted(callback) {
+    if (!this.socket) return;
+    this.socket.on('room:deleted', callback);
   }
 
   onCharacterCreated(callback) {

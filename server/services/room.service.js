@@ -308,24 +308,9 @@ export const getRoomConfig = async (roomId) => {
   return result.rows[0].config;
 };
 
-export const updateRoomConfig = async (roomId, config) => {
-  const result = await db.query(
-    'UPDATE rooms SET config = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2 RETURNING *',
-    [config, roomId]
-  );
-
-  if (result.rows.length === 0) {
-    throw new Error('Room not found');
-  }
-
-  logger.info('Room config updated:', { roomId });
-  return result.rows[0];
-};
-
-// Saves a new config and returns the one it replaced, read under a row lock so
-// that saves arriving together each see the config the other one left.
-// Returns { previousConfig, room }.
-export const replaceRoomConfig = async (roomId, config) => {
+// Runs write(client, storedConfig) on the room's row under a lock, so that changes arriving
+// together (the host's save, a token moved, the dice permission) each see what the other left
+const withLockedConfig = async (roomId, write) => {
   const client = await db.getClient();
 
   try {
@@ -336,14 +321,9 @@ export const replaceRoomConfig = async (roomId, config) => {
       throw new Error('Room not found');
     }
 
-    // clock_timestamp(): taken after the lock, so later saves get later times
-    const result = await client.query(
-      'UPDATE rooms SET config = $1, updated_at = clock_timestamp() WHERE id = $2 RETURNING id, host_id, updated_at',
-      [config, roomId]
-    );
-
+    const result = await write(client, current.rows[0].config || {});
     await client.query('COMMIT');
-    return { previousConfig: current.rows[0].config, room: result.rows[0] };
+    return result;
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {});
     throw error;
@@ -351,6 +331,71 @@ export const replaceRoomConfig = async (roomId, config) => {
     client.release();
   }
 };
+
+// Changes part of the stored config: change(config) edits the config it is given, or returns
+// false to leave it as it was. Returns the saved config, or null if nothing changed.
+export const changeRoomConfig = (roomId, change) =>
+  withLockedConfig(roomId, async (client, config) => {
+    if ((await change(config)) === false) return null;
+
+    // clock_timestamp(): taken after the lock, like replaceRoomConfig's
+    await client.query('UPDATE rooms SET config = $1, updated_at = clock_timestamp() WHERE id = $2', [config, roomId]);
+    return config;
+  });
+
+const listOf = (value) => (Array.isArray(value) ? value : []);
+
+// The subscene of the config with these ids, or null
+export const findSubscene = (config, sceneId, subsceneId) => {
+  const scene = listOf(config?.scenes).find((s) => s?.id === sceneId);
+  return listOf(scene?.subScenes).find((ss) => ss?.id === subsceneId) || null;
+};
+
+// What the server keeps of the stored config when the host's page saves a whole new one.
+// The page holds copies that may be older than what is stored:
+// - whether players may roll: only its own button changes it (dice:togglePermission);
+// - where tokens stand: tokens move by player:positionUpdate, which the server saves.
+// The page still decides which tokens a subscene has (it adds players who join, removes
+// those who left), so a token it sends keeps the place stored for it, if there is one.
+export const keepServerOwnedFields = (previous, incoming) => {
+  const stored = previous || {};
+
+  if (stored.allowClientDiceRolls === undefined) {
+    delete incoming.allowClientDiceRolls;
+  } else {
+    incoming.allowClientDiceRolls = stored.allowClientDiceRolls;
+  }
+
+  for (const scene of listOf(incoming.scenes)) {
+    for (const subscene of listOf(scene?.subScenes)) {
+      const storedPositions = listOf(findSubscene(stored, scene.id, subscene?.id)?.playerPositions);
+      if (!Array.isArray(subscene.playerPositions) || storedPositions.length === 0) continue;
+
+      subscene.playerPositions = subscene.playerPositions.map((position) => {
+        const saved = storedPositions.find((p) => p?.username === position?.username);
+        return saved ? { ...position, x: saved.x, y: saved.y } : position;
+      });
+    }
+  }
+
+  return incoming;
+};
+
+// Saves a new config from the host's page and returns the one it replaced.
+// Fields the server keeps (see keepServerOwnedFields) are written into config itself.
+// Returns { previousConfig, room }.
+export const replaceRoomConfig = (roomId, config) =>
+  withLockedConfig(roomId, async (client, previousConfig) => {
+    keepServerOwnedFields(previousConfig, config);
+
+    // clock_timestamp(): taken after the lock, so later saves get later times
+    const result = await client.query(
+      'UPDATE rooms SET config = $1, updated_at = clock_timestamp() WHERE id = $2 RETURNING id, host_id, updated_at',
+      [config, roomId]
+    );
+
+    return { previousConfig, room: result.rows[0] };
+  });
 
 export const deleteRoom = async (roomId, userId) => {
   // Verify user is the host

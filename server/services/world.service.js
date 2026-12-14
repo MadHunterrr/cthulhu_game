@@ -47,6 +47,7 @@ export const updateWorld = async (worldId, name, hostId) => {
 };
 
 // Deletes the host's world (only theirs)
+// Returns the ids of the rooms deleted with the world
 export const deleteWorld = async (worldId, hostId) => {
   // Its rooms go with it (ON DELETE CASCADE), and so do their images
   const rooms = await db.query(
@@ -57,6 +58,7 @@ export const deleteWorld = async (worldId, hostId) => {
   await Promise.all(rooms.rows.map((room) => removeRoomImagesSafe(room.id)));
 
   logger.info('World deleted:', { worldId });
+  return rooms.rows.map((room) => room.id);
 };
 
 export const getWorldRooms = async (worldId) => {

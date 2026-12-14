@@ -6,7 +6,7 @@ import { pathToFileURL } from 'url';
 import { readFileSync } from 'fs';
 import {
   ROOT, BASE, PNG_PATH, sleep, check, crash, finish, startServer,
-  stopServer, api, launchBrowser, newPage, click, text, visible, waitText,
+  stopServer, api, launchBrowser, newPage, click, text, waitText,
   clickRoomJoin
 } from '../helpers/harness.js';
 

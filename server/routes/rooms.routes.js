@@ -5,7 +5,7 @@ import * as imageService from '../services/image.service.js';
 import { authenticateToken, authenticateUserOrGuest } from '../middleware/auth.middleware.js';
 import { HTTP_STATUS, SOCKET_EVENTS } from '../utils/constants.js';
 import { logger } from '../utils/logger.js';
-import { getIO } from '../socket/index.js';
+import { getIO, closeRoomSafe } from '../socket/index.js';
 import { broadcastCharacter, emitPerViewer, roomChannel } from '../socket/broadcast.js';
 import { signGuestToken, verifyToken, isGuestPayload } from '../utils/tokens.js';
 import { limits, requestAddress, sendTooManyAttempts } from '../utils/rateLimit.js';
@@ -158,7 +158,16 @@ const isNicknameTaken = async (roomId, nickname) => {
   if (await roomService.findCharacterByName(roomId, nickname)) return true;
 
   const participants = await roomService.getRoomParticipants(roomId);
-  return participants.some((participant) => participant.username === nickname);
+  if (participants.some((participant) => participant.username === nickname)) return true;
+
+  // A name taken in the room itself (the host's, see user:updateName)
+  try {
+    const roomSockets = await getIO().in(roomChannel(roomId)).fetchSockets();
+    return roomSockets.some((roomSocket) => roomSocket.username === nickname);
+  } catch (error) {
+    logger.error('Failed to check names in the room:', error);
+    return false;
+  }
 };
 
 // ---------------------------------------------------------------------------
@@ -639,6 +648,7 @@ router.delete('/:roomId', async (req, res) => {
     }
 
     await roomService.deleteRoom(roomId, req.user.id);
+    await closeRoomSafe(roomId);
     await imageService.removeRoomImagesSafe(roomId);
 
     res.json({

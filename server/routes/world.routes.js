@@ -3,6 +3,7 @@ import * as worldService from '../services/world.service.js';
 import { authenticateToken } from '../middleware/auth.middleware.js';
 import { logger } from '../utils/logger.js';
 import { HTTP_STATUS } from '../utils/constants.js';
+import { closeRoomSafe } from '../socket/index.js';
 
 const router = express.Router();
 
@@ -110,7 +111,9 @@ router.put('/:worldId', loadOwnWorld, async (req, res) => {
 // Delete world (and its rooms)
 router.delete('/:worldId', loadOwnWorld, async (req, res) => {
   try {
-    await worldService.deleteWorld(req.world.id, req.user.id);
+    const roomIds = await worldService.deleteWorld(req.world.id, req.user.id);
+    // Players in its rooms are told and taken out
+    await Promise.all(roomIds.map(closeRoomSafe));
 
     res.json({
       message: 'World deleted successfully'

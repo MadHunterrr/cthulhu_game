@@ -59,13 +59,11 @@ async function newHoldPage(browser, label) {
 
 const hold = (page) => page.evaluate(() => { window.__holdState = true; });
 const release = (page) => page.evaluate(() => { window.__holdState = false; window.__held.splice(0).forEach(run => run()); });
-const heldCount = (page) => page.evaluate(() => window.__held.length);
 const sceneTabNames = (page) => page.$$eval('#scene-tabs .tab-btn:not(.add-btn)', els => els.map(e => e.textContent.trim()));
 const subTabCount = (page) => page.$$eval('#subscene-tabs .tab-btn:not(.add-btn)', els => els.length);
 const diceCount = (page) => page.$$eval('#dice-buttons .dice-btn', els => els.length);
 const charactersShown = (page) => page.$eval('#characters-area', el => !el.classList.contains('hidden'));
 const scenesShown = (page) => page.$eval('.scene-area', el => !el.classList.contains('hidden'));
-const html = (page, sel) => page.$eval(sel, el => el.innerHTML);
 
 // Joins from the room list and waits for the room view only (not for its state)
 async function joinFromList(page, roomName) {

@@ -160,6 +160,15 @@ Content-Type: application/json
 }
 ```
 
+The host's page sends its own copy of the whole config, which may be older than the stored one
+in two places, and the server keeps those from the stored config:
+- `allowClientDiceRolls`, whether players may roll: only the host's button changes it
+  (the `dice:togglePermission` socket event).
+- Where tokens stand, the `x` and `y` of each subscene's `playerPositions`: tokens move by the
+  `player:positionUpdate` socket event, which the server saves (players move only their own token,
+  the host any). The page still decides which tokens a subscene has: a token it adds is saved
+  where the page put it, a token it leaves out is removed.
+
 ## Frontend Usage
 
 ### Initializing the Editor

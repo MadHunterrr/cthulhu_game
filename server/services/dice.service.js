@@ -32,6 +32,8 @@ export const rollDice = (diceSides, skillValue = null) => {
 
 // How many of a room's latest rolls a player gets on entering it: as many as the page lists
 export const DICE_HISTORY_SIZE = 10;
+// How many a room keeps: older ones go as new ones come, so that the table does not grow for good
+export const DICE_ROLLS_KEPT = 100;
 
 // Keeps a roll for the room's history. userId is null for a guest; username is the name the
 // roll was shown with.
@@ -39,6 +41,12 @@ export const saveDiceRoll = async (roomId, userId, username, diceType, result, r
   await db.query(
     'INSERT INTO dice_rolls (room_id, user_id, username, dice_type, result, roll_type) VALUES ($1, $2, $3, $4, $5, $6)',
     [roomId, userId, username, diceType, result, rollType]
+  );
+  await db.query(
+    `DELETE FROM dice_rolls WHERE room_id = $1 AND id <= (
+       SELECT id FROM dice_rolls WHERE room_id = $1 ORDER BY id DESC OFFSET $2 LIMIT 1
+     )`,
+    [roomId, DICE_ROLLS_KEPT]
   );
 };
 

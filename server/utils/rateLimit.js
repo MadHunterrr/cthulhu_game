@@ -59,6 +59,32 @@ export const createLimiter = ({ max, windowMs }) => {
   };
 };
 
+// How often one connection may send events, as token buckets: rates maps an event to
+// { burst, perSecond }; a burst can be spent at once (a host moving every token together,
+// a few dice in a row) and refills at perSecond. Events not in rates share defaultRate's
+// bucket. Returns allow(event), which spends one token, or returns false when none is left.
+export const createEventBudget = (rates, defaultRate) => {
+  const buckets = new Map(); // event (or '*') -> { tokens, at }
+
+  return (event) => {
+    const key = Object.hasOwn(rates, event) ? event : '*';
+    const rate = key === '*' ? defaultRate : rates[key];
+    const now = Date.now();
+
+    let bucket = buckets.get(key);
+    if (!bucket) {
+      bucket = { tokens: rate.burst, at: now };
+      buckets.set(key, bucket);
+    }
+    bucket.tokens = Math.min(rate.burst, bucket.tokens + ((now - bucket.at) / 1000) * rate.perSecond);
+    bucket.at = now;
+
+    if (bucket.tokens < 1) return false;
+    bucket.tokens -= 1;
+    return true;
+  };
+};
+
 // Takes an attempt from each [limiter, key] pair, or from none of them
 export const takeAttempt = (pairs) => {
   const taken = [];

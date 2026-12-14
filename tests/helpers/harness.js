@@ -102,7 +102,7 @@ let serverOutputText = '';
 
 // The server's environment: the test database, port, uploads and secret. Settings .env may hold
 // for a real installation (a proxy, another site) are cleared: dotenv keeps what is already set.
-const serverEnv = (extra) => ({
+export const serverEnv = (extra) => ({
   ...process.env,
   PORT: String(PORT),
   DB_NAME: TEST_DB,
@@ -111,6 +111,8 @@ const serverEnv = (extra) => ({
   TRUST_PROXY: '',
   CLIENT_URL: '',
   NODE_ENV: '',
+  // Some suites read the server's info and warning lines
+  LOG_LEVEL: 'info',
   ...extra
 });
 

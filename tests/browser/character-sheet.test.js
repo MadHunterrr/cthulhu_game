@@ -57,7 +57,6 @@ try {
   await waitText(host, '#rooms-list', 'Sheet Room');
   await clickRoomJoin(host, 'Sheet Room');
   const roomKey = (await text(host, '#room-key-value')).trim();
-  const roomId = await host.evaluate(() => null); // filled from API below
 
   const guest = await newPage(browser, 'guest');
   guest.confirmAnswers = [];

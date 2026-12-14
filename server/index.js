@@ -3,6 +3,8 @@ import { config, jwtSecretProblem } from './config.js';
 import { logger } from './utils/logger.js';
 
 const PORT = config.port;
+// How long a stop may wait for requests still being answered
+const SHUTDOWN_TIMEOUT_MS = 10 * 1000;
 
 const startServer = async () => {
   // Loaded only once the secret is known to be good: they connect to the database,
@@ -18,7 +20,7 @@ const startServer = async () => {
   const httpServer = createServer(app);
 
   // Initialize socket.io
-  initializeSocket(httpServer);
+  const io = initializeSocket(httpServer);
 
   // A database without the latest migrations works only in part (after an update, say)
   try {
@@ -51,22 +53,33 @@ const startServer = async () => {
     logger.info(`Room images folder: ${config.uploadsDir}`);
   });
 
-  // Graceful shutdown
-  process.on('SIGTERM', () => {
-    logger.info('SIGTERM received, shutting down gracefully');
-    httpServer.close(() => {
-      logger.info('Server closed');
-      process.exit(0);
-    });
-  });
+  // Graceful shutdown (Ctrl+C, or SIGTERM from a service manager). Players' open connections
+  // would keep the server waiting for good, so they are closed first. A stop that still hangs
+  // ends after a while, and a second Ctrl+C ends it at once.
+  let stopping = false;
+  const shutdown = (signal) => {
+    if (stopping) {
+      logger.warn(`${signal} received again, stopping now`);
+      process.exit(1);
+    }
+    stopping = true;
+    logger.info(`${signal} received, shutting down gracefully`);
 
-  process.on('SIGINT', () => {
-    logger.info('SIGINT received, shutting down gracefully');
-    httpServer.close(() => {
+    setTimeout(() => {
+      logger.warn('Shutdown is taking too long, stopping now');
+      process.exit(1);
+    }, SHUTDOWN_TIMEOUT_MS).unref();
+
+    // Disconnects every socket, then closes the HTTP server once its requests are answered.
+    // The database pool is left to process.exit: disconnect handlers may still be using it.
+    io.close(() => {
       logger.info('Server closed');
       process.exit(0);
     });
-  });
+  };
+
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
 };
 
 // Unhandled rejection handler

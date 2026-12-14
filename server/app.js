@@ -30,9 +30,10 @@ app.use((req, res, next) => {
 // The client sends no forms, so no other body is read.
 app.use(express.json({ limit: '1mb' }));
 
-// Request logging
+// Request logging: API calls; the page's files and images only with LOG_LEVEL=debug
 app.use((req, res, next) => {
-  logger.info(`${req.method} ${req.path}`);
+  const log = req.path.startsWith('/api/') ? logger.info : logger.debug;
+  log(`${req.method} ${req.path}`);
   next();
 });
 

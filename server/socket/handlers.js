@@ -68,6 +68,19 @@ const getRoomParticipants = async (io, roomId) => {
   return roomService.getRoomParticipantsWithAnonymous(roomId, activeSockets);
 };
 
+// Whether someone else in the room goes by this name: another participant, or a character
+// that is not this user's own (a guest's, another player's)
+const isNameTakenInRoom = async (io, socket, roomId, name) => {
+  const participants = await getRoomParticipants(io, roomId);
+  const isSelf = (participant) => socket.isAuthenticated && participant.id === socket.userId;
+  if (participants.some((participant) => participant.username === name && !isSelf(participant))) {
+    return true;
+  }
+
+  const character = await roomService.findCharacterByName(roomId, name);
+  return Boolean(character && character.user_id !== socket.userId);
+};
+
 const broadcastParticipants = async (io, roomId) => {
   const participants = await getRoomParticipants(io, roomId);
   io.to(roomChannel(roomId)).emit('participants:update', { participants });
@@ -295,7 +308,7 @@ export const handleRollDice = async (socket, io, data = {}) => {
       logger.error('Failed to save dice roll:', error);
     }
 
-    logger.info('Dice rolled:', {
+    logger.debug('Dice rolled:', {
       userId: socket.userId || socket.sessionId,
       username: socket.username,
       roomId,
@@ -348,12 +361,12 @@ export const handleToggleDicePermission = async (socket, io, data = {}) => {
       return;
     }
 
-    // Get current config and toggle permission
-    const config = await roomService.getRoomConfig(roomId);
-    const newPermission = !(config.allowClientDiceRolls !== false); // Default to true if not set
-    config.allowClientDiceRolls = newPermission;
-
-    await roomService.updateRoomConfig(roomId, config);
+    // Players may roll unless the host turned it off
+    let newPermission;
+    await roomService.changeRoomConfig(roomId, (config) => {
+      newPermission = config.allowClientDiceRolls === false;
+      config.allowClientDiceRolls = newPermission;
+    });
 
     io.to(roomChannel(roomId)).emit(SOCKET_EVENTS.DICE_PERMISSION_CHANGED, {
       allowClientDiceRolls: newPermission
@@ -379,15 +392,21 @@ export const handleUpdateDisplayName = async (socket, io, data = {}) => {
       return;
     }
 
-    // A guest's name is tied to their character
-    if (socket.isGuest) {
-      emitError(socket, 'Guests cannot change their name');
+    // Players go by their account's or character's name; only the host may take another
+    if (!(await isSocketHost(socket, roomId))) {
+      emitError(socket, 'Only the host can change their name');
       return;
     }
 
     const newName = typeof data.newName === 'string' ? data.newName.trim() : '';
     if (newName.length === 0 || newName.length > MAX_DISPLAY_NAME_LENGTH) {
       emitError(socket, `Name must be between 1 and ${MAX_DISPLAY_NAME_LENGTH} characters`);
+      return;
+    }
+
+    // Tokens and rolls go by name: two people in the room never share one
+    if (newName !== socket.username && await isNameTakenInRoom(io, socket, roomId, newName)) {
+      emitError(socket, 'This name is already taken in this room');
       return;
     }
 
@@ -473,6 +492,24 @@ export const handlePlayerPositionUpdate = async (socket, io, data = {}) => {
       return;
     }
 
+    // The server keeps where tokens stand: they stay put while the host's page is closed,
+    // and a save from that page keeps them (see keepServerOwnedFields)
+    const saved = await roomService.changeRoomConfig(roomId, (config) => {
+      const subscene = roomService.findSubscene(config, sceneId, subsceneId);
+      if (!subscene) return false;
+
+      if (!Array.isArray(subscene.playerPositions)) subscene.playerPositions = [];
+      const position = subscene.playerPositions.find((p) => p?.username === username);
+      if (position) {
+        position.x = x;
+        position.y = y;
+      } else {
+        subscene.playerPositions.push({ username, x, y });
+      }
+    });
+    // A scene the host has just removed
+    if (!saved) return;
+
     // Broadcast to all other users in room (except sender)
     socket.to(roomChannel(roomId)).emit('player:positionUpdate', {
       sceneId,
@@ -482,7 +519,7 @@ export const handlePlayerPositionUpdate = async (socket, io, data = {}) => {
       y
     });
 
-    logger.info('Player position updated:', { roomId, username, x, y });
+    logger.debug('Player position updated:', { roomId, username, x, y });
   } catch (error) {
     logger.error('Player position update error:', error);
     emitError(socket, 'Failed to update player position');
@@ -513,6 +550,18 @@ export const handleDisconnect = async (socket, io) => {
   }
 };
 
+// The room was deleted, by its host or with its world: everyone in it is told and taken out
+export const closeRoom = async (io, roomId) => {
+  const channel = roomChannel(roomId);
+  io.to(channel).emit(SOCKET_EVENTS.ROOM_DELETED, { roomId });
+
+  for (const roomSocket of await io.in(channel).fetchSockets()) {
+    if (roomSocket.currentRoom === roomId) roomSocket.currentRoom = null;
+  }
+  io.in(channel).socketsLeave(channel);
+  activeRooms.delete(roomId);
+};
+
 // Loads the room and checks that this socket belongs to its host
 const getRoomIfHost = async (socket, roomId) => {
   if (!roomId || !socket.isAuthenticated) return null;
@@ -525,7 +574,7 @@ export const handleSceneChange = async (socket, io, data = {}) => {
     const roomId = parseRoomId(data.roomId);
     const { sceneId, subsceneId } = data;
 
-    logger.info('Scene change request received:', { roomId, sceneId, subsceneId, userId: socket.userId });
+    logger.debug('Scene change request received:', { roomId, sceneId, subsceneId, userId: socket.userId });
 
     if (!roomId || !isShortString(sceneId, MAX_ID_LENGTH) || !isShortString(subsceneId, MAX_ID_LENGTH)) {
       emitError(socket, 'Room ID, scene ID, and subscene ID are required');
@@ -540,10 +589,10 @@ export const handleSceneChange = async (socket, io, data = {}) => {
     }
 
     // Update room config with current scene
-    const config = await roomService.getRoomConfig(roomId);
-    config.currentSceneId = sceneId;
-    config.currentSubsceneId = subsceneId;
-    await roomService.updateRoomConfig(roomId, config);
+    const config = await roomService.changeRoomConfig(roomId, (stored) => {
+      stored.currentSceneId = sceneId;
+      stored.currentSubsceneId = subsceneId;
+    });
 
     // Players only get the scenes they may see
     await emitPerViewer(io, roomId, room.host_id, SOCKET_EVENTS.SCENE_UPDATE, (viewer) => ({
@@ -564,7 +613,7 @@ export const handleCurrentSceneUpdate = async (socket, io, data = {}) => {
     const roomId = parseRoomId(data.roomId);
     const { sceneId, subsceneId } = data;
 
-    logger.info('Current scene update request:', { roomId, sceneId, subsceneId, userId: socket.userId });
+    logger.debug('Current scene update request:', { roomId, sceneId, subsceneId, userId: socket.userId });
 
     if (!roomId || !isShortString(sceneId, MAX_ID_LENGTH) || !isShortString(subsceneId, MAX_ID_LENGTH)) {
       emitError(socket, 'Room ID, scene ID, and subscene ID are required');
@@ -583,7 +632,7 @@ export const handleCurrentSceneUpdate = async (socket, io, data = {}) => {
       subsceneId
     });
 
-    logger.info('Current scene updated:', { roomId, sceneId, subsceneId });
+    logger.debug('Current scene updated:', { roomId, sceneId, subsceneId });
   } catch (error) {
     logger.error('Current scene update error:', error);
     emitError(socket, 'Failed to update current scene');
@@ -595,7 +644,7 @@ export const handleSceneListUpdate = async (socket, io, data = {}) => {
     const roomId = parseRoomId(data.roomId);
     const { scenes } = data;
 
-    logger.info('Scene list update request:', { roomId, scenesCount: scenes?.length, userId: socket.userId });
+    logger.debug('Scene list update request:', { roomId, scenesCount: scenes?.length, userId: socket.userId });
 
     if (!roomId || !Array.isArray(scenes)) {
       emitError(socket, 'Room ID and scenes are required');
