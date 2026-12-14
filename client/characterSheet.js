@@ -922,48 +922,6 @@ class CharacterSheet {
     `;
   }
 
-  renderTomes(tomes = [], canEdit) {
-    if (!tomes.length) return '<p>No tomes recorded.</p>';
-    return tomes.map((tome, index) => `
-      <div class="tome-item">
-        <input type="text" data-tome="title" data-index="${index}" value="${esc(tome.title || '')}" placeholder="Title" ${canEdit ? '' : 'readonly'} />
-        <input type="text" data-tome="author" data-index="${index}" value="${esc(tome.author || '')}" placeholder="Author" ${canEdit ? '' : 'readonly'} />
-        <input type="text" data-tome="language" data-index="${index}" value="${esc(tome.language || '')}" placeholder="Language" ${canEdit ? '' : 'readonly'} />
-        <input type="text" data-tome="sanity-loss" data-index="${index}" value="${esc(tome.sanityLoss || '')}" placeholder="Sanity Loss" ${canEdit ? '' : 'readonly'} />
-        <input type="number" data-tome="mythos" data-index="${index}" value="${esc(tome.mythos || 0)}" placeholder="Mythos" ${canEdit ? '' : 'readonly'} />
-        <input type="text" data-tome="study-time" data-index="${index}" value="${esc(tome.studyTime || '')}" placeholder="Study Time" ${canEdit ? '' : 'readonly'} />
-        <label>Spells Contained:</label>
-        <textarea data-tome="spells-contained" data-index="${index}" placeholder="Spells" ${canEdit ? '' : 'readonly'}>${esc((tome.spellsContained || []).join('\n'))}</textarea>
-        <label>Notes:</label>
-        <textarea data-tome="notes" data-index="${index}" placeholder="Notes" ${canEdit ? '' : 'readonly'}>${esc(tome.notes || '')}</textarea>
-      </div>
-    `).join('');
-  }
-
-  renderSpells(spells = [], canEdit) {
-    if (!spells.length) return '<p>No spells recorded.</p>';
-    return spells.map((spell, index) => `
-      <div class="spell-item">
-        <input type="text" data-spell="name" data-index="${index}" value="${esc(spell.name || '')}" placeholder="Name" ${canEdit ? '' : 'readonly'} />
-        <input type="text" data-spell="cost" data-index="${index}" value="${esc(spell.cost || '')}" placeholder="Cost" ${canEdit ? '' : 'readonly'} />
-        <input type="text" data-spell="casting-time" data-index="${index}" value="${esc(spell.castingTime || '')}" placeholder="Casting Time" ${canEdit ? '' : 'readonly'} />
-        <textarea data-spell="description" data-index="${index}" placeholder="Description" ${canEdit ? '' : 'readonly'}>${esc(spell.description || '')}</textarea>
-      </div>
-    `).join('');
-  }
-
-  renderArtifacts(artifacts = [], canEdit) {
-    if (!artifacts.length) return '<p>No artifacts recorded.</p>';
-    return artifacts.map((artifact, index) => `
-      <div class="artifact-item">
-        <input type="text" data-artifact="name" data-index="${index}" value="${esc(artifact.name || '')}" placeholder="Name" ${canEdit ? '' : 'readonly'} />
-        <textarea data-artifact="description" data-index="${index}" placeholder="Description" ${canEdit ? '' : 'readonly'}>${esc(artifact.description || '')}</textarea>
-        <textarea data-artifact="powers" data-index="${index}" placeholder="Powers" ${canEdit ? '' : 'readonly'}>${esc(artifact.powers || '')}</textarea>
-        <input type="text" data-artifact="sanity-loss" data-index="${index}" value="${esc(artifact.sanityLoss || '')}" placeholder="Sanity Loss" ${canEdit ? '' : 'readonly'} />
-      </div>
-    `).join('');
-  }
-
   renderNotes(notes = {}, canEdit, isHost) {
     return `
       <div class="notes-field">

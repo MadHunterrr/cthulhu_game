@@ -21,6 +21,7 @@ import { validateChanges, applyChanges } from '../utils/characterChanges.js';
 const router = express.Router();
 
 const MAX_NICKNAME_LENGTH = 30;
+const MAX_ROOM_NAME_LENGTH = 100;
 const CHARACTER_TYPES = ['player', 'npc'];
 
 const parseId = (value) => {
@@ -439,10 +440,15 @@ router.delete('/:roomId/characters/:characterId', loadRoomAccess, requireHost, a
 router.post('/', async (req, res) => {
   try {
     // firstSceneNames (optional): { scene, subScene }, the first scene's names in the page's language
-    const { name, worldId, firstSceneNames } = req.body;
+    const { worldId, firstSceneNames } = req.body;
+    const name = typeof req.body.name === 'string' ? req.body.name.trim() : '';
 
     if (!name) {
       return sendError(res, HTTP_STATUS.BAD_REQUEST, 'Room name is required');
+    }
+    // As the rooms table holds them; an emoji is one character
+    if ([...name].length > MAX_ROOM_NAME_LENGTH) {
+      return sendError(res, HTTP_STATUS.BAD_REQUEST, `Room name must be at most ${MAX_ROOM_NAME_LENGTH} characters`);
     }
 
     let targetWorldId = null;

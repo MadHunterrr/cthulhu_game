@@ -1,4 +1,5 @@
--- Database schema for Cthulhu VTT
+-- Database schema for Cthulhu VTT: the first tables. The other files in this folder add the
+-- rest; `npm run db:setup` runs them in order (see server/db/migrate.js).
 
 -- Users table
 CREATE TABLE IF NOT EXISTS users (
@@ -63,9 +64,11 @@ BEGIN
 END;
 $$ language 'plpgsql';
 
--- Triggers to auto-update updated_at
+-- Triggers to auto-update updated_at (dropped first, so that the file can run again)
+DROP TRIGGER IF EXISTS update_users_updated_at ON users;
 CREATE TRIGGER update_users_updated_at BEFORE UPDATE ON users
   FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
 
+DROP TRIGGER IF EXISTS update_rooms_updated_at ON rooms;
 CREATE TRIGGER update_rooms_updated_at BEFORE UPDATE ON rooms
   FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();

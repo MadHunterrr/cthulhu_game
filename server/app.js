@@ -25,8 +25,10 @@ app.use((req, res, next) => {
   next();
 });
 
-app.use(express.json({ limit: '10mb' }));
-app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+// JSON bodies: room configs and character sheets, which hold image addresses, not images (those
+// come to their own routes, up to 10 MB). Socket messages have the same 1 MB limit (socket.io's).
+// The client sends no forms, so no other body is read.
+app.use(express.json({ limit: '1mb' }));
 
 // Request logging
 app.use((req, res, next) => {
@@ -74,8 +76,17 @@ app.use((req, res) => {
   });
 });
 
-// Error handler
+// Error handler. A body that could not be read (not JSON, too large…) is the client's mistake:
+// it gets a 4xx with a fixed message, never the parser's own text.
 app.use((err, req, res, next) => {
+  if (err.type && err.status >= 400 && err.status < 500) {
+    logger.warn('Unreadable request body:', { path: req.path, type: err.type });
+    const message = err.type === 'entity.too.large' ? 'Request is too large'
+      : err.type === 'entity.parse.failed' ? 'Request body is not valid JSON'
+      : 'Invalid request';
+    return res.status(err.status).json({ error: message });
+  }
+
   logger.error('Unhandled error:', err);
   res.status(HTTP_STATUS.INTERNAL_SERVER_ERROR).json({
     error: 'Internal server error'

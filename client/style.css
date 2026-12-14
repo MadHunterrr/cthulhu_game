@@ -1876,6 +1876,35 @@ header h1 {
   background: #a00000;
 }
 
+/* A skill with specialties (Fighting, Art/Craft…): its rows and the button for one more stay
+   together in one column */
+.skill-array-group {
+  break-inside: avoid;
+  margin-bottom: 10px;
+}
+
+/* Quieter than a section's own "add" buttons: there is one under each such skill */
+.add-skill-btn {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  padding: 6px 10px;
+  background: transparent;
+  color: #b0b0b0;
+  border: 1px dashed #555;
+  border-radius: 4px;
+  font-size: 13px;
+  text-align: center;
+  cursor: pointer;
+}
+
+.add-skill-btn:hover,
+.add-skill-btn:focus-visible {
+  color: #fff;
+  border-color: #8b0000;
+  background: rgba(139, 0, 0, 0.15);
+}
+
 .combat-section h3 {
   margin: 0 0 15px 0;
   font-size: 18px;

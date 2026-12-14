@@ -11,12 +11,24 @@ const startServer = async () => {
   const { initializeSocket } = await import('./socket/index.js');
   const { prepareRoomImages } = await import('./services/image.service.js');
   const { addMissingFirstScenes } = await import('./services/room.service.js');
+  const { default: db } = await import('./db/index.js');
+  const { pendingMigrations } = await import('./db/migrate.js');
 
   // Create HTTP server
   const httpServer = createServer(app);
 
   // Initialize socket.io
   initializeSocket(httpServer);
+
+  // A database without the latest migrations works only in part (after an update, say)
+  try {
+    const pending = await pendingMigrations(db.query);
+    if (pending.length > 0) {
+      logger.warn(`The database lacks migrations ${pending.join(', ')}: stop the server and run npm run db:setup`);
+    }
+  } catch (error) {
+    logger.error('Failed to check the database migrations:', error);
+  }
 
   // Images still stored in the database move to files before anyone can save a room
   try {

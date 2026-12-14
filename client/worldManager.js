@@ -1,6 +1,9 @@
 import { api } from './api.js';
 import { i18n } from './i18n.js';
 
+// What is wrong with the name the server refused (empty, too long), in the page's language
+const nameErrorMessage = (error) => (error?.status === 400 ? error.message : null);
+
 export class WorldManager {
   constructor() {
     this.currentWorld = null;
@@ -119,7 +122,7 @@ export class WorldManager {
       await this.loadWorlds(); // This will update both list and selector
     } catch (error) {
       console.error('Failed to create world:', error);
-      alert(i18n.t('worlds.createError'));
+      alert(nameErrorMessage(error) || i18n.t('worlds.createError'));
     }
   }
 
@@ -136,7 +139,7 @@ export class WorldManager {
       document.dispatchEvent(new CustomEvent('worldsChanged'));
     } catch (error) {
       console.error('Failed to rename world:', error);
-      alert(i18n.t('worlds.renameError'));
+      alert(nameErrorMessage(error) || i18n.t('worlds.renameError'));
     }
   }
 

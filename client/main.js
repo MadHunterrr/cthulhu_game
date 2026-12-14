@@ -535,7 +535,8 @@ function setupSocketListeners() {
     }
 
     updateParticipants(data.participants);
-    
+    showDiceHistory(data.diceHistory);
+
     // Setup copy button with error handling
     setupCopyButton(data.room.unique_key);
     
@@ -811,7 +812,11 @@ function updateParticipants(participants) {
   });
 }
 
-function displayRollResult(data) {
+// The list shows the latest rolls, newest first: as many as the server sends on entering a room
+// (DICE_HISTORY_SIZE in server/services/dice.service.js)
+const DICE_RESULTS_SHOWN = 10;
+
+function addRollToList(data) {
   const resultsDiv = document.getElementById('dice-results');
   const resultEl = document.createElement('div');
   resultEl.className = `roll-result ${data.resultType || ''}`;
@@ -819,18 +824,23 @@ function displayRollResult(data) {
   // Extract dice number and apply localized prefix
   const diceNumber = data.diceType.replace(/^d/, '');
   const localizedDiceType = `${i18n.t('room.dicePrefix')}${diceNumber}`;
-  let resultText = `${data.username} ${i18n.t('room.diceRolled')} ${localizedDiceType}: ${data.result}`;
-
-  resultEl.textContent = resultText;
+  resultEl.textContent = `${data.username} ${i18n.t('room.diceRolled')} ${localizedDiceType}: ${data.result}`;
   resultsDiv.prepend(resultEl);
 
-  // Keep only last 10 results
-  while (resultsDiv.children.length > 10) {
+  while (resultsDiv.children.length > DICE_RESULTS_SHOWN) {
     resultsDiv.removeChild(resultsDiv.lastChild);
   }
+}
 
-  // Show dice animation overlay
+function displayRollResult(data) {
+  addRollToList(data);
   showDiceAnimation(data);
+}
+
+// The room's latest rolls (room:state, oldest first), listed without the animation
+function showDiceHistory(history) {
+  document.getElementById('dice-results').innerHTML = '';
+  (Array.isArray(history) ? history : []).forEach(addRollToList);
 }
 
 // Dice animation queue

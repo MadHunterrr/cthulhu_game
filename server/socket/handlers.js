@@ -191,11 +191,17 @@ export const handleJoinRoom = async (socket, io, data = {}) => {
     const isHost = socket.isAuthenticated && room.host_id === socket.userId;
     const roomView = filterRoomForViewer(room, isHost);
     const participants = await getRoomParticipants(io, room.id);
+    // The latest rolls, so that the dice results do not start empty. Without them the room still opens.
+    const diceHistory = await diceService.getRoomDiceHistory(room.id).catch((error) => {
+      logger.error('Failed to load dice history:', error);
+      return [];
+    });
 
     socket.emit(SOCKET_EVENTS.ROOM_STATE, {
       room: roomView,
       participants,
-      config: roomView.config
+      config: roomView.config,
+      diceHistory
     });
 
     // Notify others in room and broadcast updated participant list
@@ -266,17 +272,6 @@ export const handleRollDice = async (socket, io, data = {}) => {
 
     const rollResult = diceService.rollDice(diceSides, skillValue);
 
-    // Save to database only for registered users
-    if (socket.isAuthenticated && socket.userId) {
-      await diceService.saveDiceRoll(
-        roomId,
-        socket.userId,
-        rollResult.diceType,
-        rollResult.result,
-        rollResult.resultType || null
-      );
-    }
-
     // Broadcast result to all in room
     io.to(roomChannel(roomId)).emit(SOCKET_EVENTS.ROLL_RESULT, {
       userId: socket.userId || socket.sessionId,
@@ -284,6 +279,21 @@ export const handleRollDice = async (socket, io, data = {}) => {
       ...rollResult,
       timestamp: new Date().toISOString()
     });
+
+    // Kept for players who enter later (room:state), guests' rolls too. The roll is already
+    // shown: a database error does not take it back.
+    try {
+      await diceService.saveDiceRoll(
+        roomId,
+        socket.isAuthenticated ? socket.userId : null,
+        socket.username,
+        rollResult.diceType,
+        rollResult.result,
+        rollResult.resultType || null
+      );
+    } catch (error) {
+      logger.error('Failed to save dice roll:', error);
+    }
 
     logger.info('Dice rolled:', {
       userId: socket.userId || socket.sessionId,
@@ -311,6 +321,7 @@ export const handleClearDiceResults = async (socket, io, data = {}) => {
       return;
     }
 
+    await diceService.clearRoomDiceHistory(roomId);
     io.to(roomChannel(roomId)).emit(SOCKET_EVENTS.CLEAR_DICE_RESULTS);
 
     logger.info('Dice results cleared:', {

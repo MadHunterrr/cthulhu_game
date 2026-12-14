@@ -45,8 +45,8 @@
 
         <div id="register-form" class="auth-form hidden">
           <h2 data-i18n="auth.register.title">Register</h2>
-          <input type="text" id="register-username" data-i18n-placeholder="auth.register.usernamePlaceholder" placeholder="Username" />
-          <input type="email" id="register-email" data-i18n-placeholder="auth.register.emailPlaceholder" placeholder="Email" />
+          <input type="text" id="register-username" maxlength="50" data-i18n-placeholder="auth.register.usernamePlaceholder" placeholder="Username" />
+          <input type="email" id="register-email" maxlength="254" data-i18n-placeholder="auth.register.emailPlaceholder" placeholder="Email" />
           <input type="password" id="register-password" data-i18n-placeholder="auth.register.passwordPlaceholder" placeholder="Password" />
           <button id="register-btn" data-i18n="auth.register.registerButton">Register</button>
           <p><span data-i18n="auth.register.haveAccount">Already have an account?</span> <a href="#" id="show-login" data-i18n="auth.register.loginLink">Login</a></p>
@@ -76,7 +76,7 @@
         <!-- Rooms Section -->
         <h2 data-i18n="rooms.title">Your Rooms</h2>
         <div class="room-controls">
-          <input type="text" id="new-room-name" data-i18n-placeholder="rooms.newRoomPlaceholder" placeholder="Room name" />
+          <input type="text" id="new-room-name" maxlength="100" data-i18n-placeholder="rooms.newRoomPlaceholder" placeholder="Room name" />
           <select id="room-world-select">
             <option value="null" data-i18n="worlds.noWorldOption">No world (standalone room)</option>
           </select>

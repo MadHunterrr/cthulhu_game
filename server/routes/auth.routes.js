@@ -12,57 +12,53 @@ import {
 
 const router = express.Router();
 
-// Longest user name the users table can hold
-const MAX_USERNAME_LENGTH = 50;
-
-// Register new user
+// Register new user. The user sees only the messages written here: database and library
+// errors go to the log.
 router.post('/register', async (req, res) => {
+  const fields = authService.checkRegistration(req.body ?? {});
+  if (fields.error) {
+    return res.status(HTTP_STATUS.BAD_REQUEST).json({ error: fields.error });
+  }
+
+  const address = requestAddress(req);
+  const attempt = limits.register.take(address);
+  if (!attempt.allowed) {
+    logger.warn('Registration limit reached:', { address });
+    return sendTooManyAttempts(res, attempt.retryAfter);
+  }
+
   try {
-    const { username, email, password } = req.body;
+    const user = await authService.registerUser(fields.username, fields.email, fields.password);
 
-    if (!username || !email || !password) {
-      return res.status(HTTP_STATUS.BAD_REQUEST).json({
-        error: 'Username, email, and password are required'
-      });
+    if (!user) {
+      return res.status(HTTP_STATUS.CONFLICT).json({ error: 'Username or email already exists' });
     }
-
-    const address = requestAddress(req);
-    const attempt = limits.register.take(address);
-    if (!attempt.allowed) {
-      logger.warn('Registration limit reached:', { address });
-      return sendTooManyAttempts(res, attempt.retryAfter);
-    }
-
-    const user = await authService.registerUser(username, email, password);
 
     res.status(HTTP_STATUS.CREATED).json({
       message: 'User registered successfully',
       user
     });
   } catch (error) {
+    // Not the user's mistake: the attempt does not count
+    limits.register.giveBack(address);
     logger.error('Registration error:', error);
-
-    if (error.message.includes('already exists')) {
-      return res.status(HTTP_STATUS.CONFLICT).json({ error: error.message });
-    }
-
-    res.status(HTTP_STATUS.BAD_REQUEST).json({
-      error: error.message || 'Registration failed'
-    });
+    res.status(HTTP_STATUS.INTERNAL_SERVER_ERROR).json({ error: 'Registration failed' });
   }
 });
 
 // Login. Wrong passwords are limited per account and per address (see utils/rateLimit.js).
 router.post('/login', async (req, res) => {
-  const { username, password } = req.body ?? {};
+  const { password } = req.body ?? {};
+  // Names are stored trimmed (see checkRegistration)
+  const username = typeof req.body?.username === 'string' ? req.body.username.trim() : '';
 
-  if (typeof username !== 'string' || typeof password !== 'string' || !username || !password) {
+  if (typeof password !== 'string' || !username || !password) {
     return res.status(HTTP_STATUS.BAD_REQUEST).json({
       error: 'Username and password are required'
     });
   }
 
-  if (username.length > MAX_USERNAME_LENGTH) {
+  if ([...username].length > authService.MAX_USERNAME_LENGTH) {
     return res.status(HTTP_STATUS.UNAUTHORIZED).json({ error: 'Invalid username or password' });
   }
 

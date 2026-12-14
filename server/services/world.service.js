@@ -25,51 +25,41 @@ export const getWorldsByHost = async (hostId) => {
   return result.rows;
 };
 
+// The world with this id (an integer), or null when there is none
 export const getWorldById = async (worldId) => {
   const result = await db.query(
     'SELECT * FROM worlds WHERE id = $1',
     [worldId]
   );
 
-  if (result.rows.length === 0) {
-    throw new Error('World not found');
-  }
-
-  return result.rows[0];
+  return result.rows[0] || null;
 };
 
+// Renames the host's world; null when the host has no such world
 export const updateWorld = async (worldId, name, hostId) => {
-  // Verify ownership
-  const world = await getWorldById(worldId);
-  if (world.host_id !== hostId) {
-    throw new Error('Not authorized to update this world');
-  }
-
   const result = await db.query(
-    'UPDATE worlds SET name = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2 RETURNING *',
-    [name, worldId]
+    'UPDATE worlds SET name = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2 AND host_id = $3 RETURNING *',
+    [name, worldId, hostId]
   );
 
   logger.info('World updated:', { worldId, name });
-  return result.rows[0];
+  return result.rows[0] || null;
 };
 
+// Deletes the host's world (only theirs)
 export const deleteWorld = async (worldId, hostId) => {
-  // Verify ownership
-  const world = await getWorldById(worldId);
-  if (world.host_id !== hostId) {
-    throw new Error('Not authorized to delete this world');
-  }
-
   // Its rooms go with it (ON DELETE CASCADE), and so do their images
-  const rooms = await db.query('SELECT id FROM rooms WHERE world_id = $1', [worldId]);
-  await db.query('DELETE FROM worlds WHERE id = $1', [worldId]);
+  const rooms = await db.query(
+    'SELECT r.id FROM rooms r JOIN worlds w ON w.id = r.world_id WHERE w.id = $1 AND w.host_id = $2',
+    [worldId, hostId]
+  );
+  await db.query('DELETE FROM worlds WHERE id = $1 AND host_id = $2', [worldId, hostId]);
   await Promise.all(rooms.rows.map((room) => removeRoomImagesSafe(room.id)));
 
   logger.info('World deleted:', { worldId });
 };
 
-export const getWorldRooms = async (worldId, userId) => {
+export const getWorldRooms = async (worldId) => {
   const result = await db.query(
     `SELECT r.*, 
       (SELECT COUNT(*) FROM room_participants WHERE room_id = r.id) as participant_count

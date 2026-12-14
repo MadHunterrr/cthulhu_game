@@ -17,30 +17,14 @@ A real-time Virtual Tabletop application for Call of Cthulhu and other tabletop 
 
 ## Setup
 
-You need Node.js 18 or newer and PostgreSQL 11 or newer.
+You need Node.js 18 or newer, and PostgreSQL 11 or newer with a user that has a password.
 
 1. Install dependencies:
 ```bash
 npm install
 ```
 
-2. Create the database and its tables:
-```bash
-createdb -U postgres cthulhu_vtt
-psql -U postgres -d cthulhu_vtt -v ON_ERROR_STOP=1 -f server/db/schema.sql
-psql -U postgres -d cthulhu_vtt -v ON_ERROR_STOP=1 -f server/db/migrations/002_add_room_config.sql
-psql -U postgres -d cthulhu_vtt -v ON_ERROR_STOP=1 -f server/db/migrations/003_add_characters.sql
-psql -U postgres -d cthulhu_vtt -v ON_ERROR_STOP=1 -f server/db/migrations/004_add_character_types.sql
-psql -U postgres -d cthulhu_vtt -v ON_ERROR_STOP=1 -f server/db/migrations/005_add_worlds.sql
-```
-`schema.sql` makes only the first tables, and the migrations add character sheets and worlds:
-all five files are needed, in this order. Run them once, on a new, empty database.
-On Windows, `createdb` and `psql` are in PostgreSQL's `bin` folder, for example
-`C:\Program Files\PostgreSQL\18\bin`.
-
-To update a database made by an older version, run only the migrations it does not have yet, in order.
-
-3. Create a `.env` file in the project root:
+2. Create a `.env` file in the project root:
 ```env
 PORT=3000
 DB_HOST=localhost
@@ -80,6 +64,20 @@ Images (scene pictures, room backgrounds and character portraits) are files in `
 not database data: back this folder up together with the database, and keep it on a persistent disk.
 On start, the server moves images that older versions stored in the database into this folder.
 
+3. Create the database and its tables:
+```bash
+npm run db:setup
+```
+It creates the database named in `.env` if there is none (the database user then needs the right
+to create databases), and applies the migrations in `server/db/migrations` that it does not have yet.
+Run it again after each update: it applies only the new ones, and says so.
+A database set up by hand by an older version (with `psql`) is fine too: the first run applies
+every file once more, which changes nothing the database already has, and from then on keeps track.
+
+A change to the tables goes in a new file in `server/db/migrations`, numbered after the last one.
+A file already applied somewhere is never edited, and every file must be safe to run again
+(`IF NOT EXISTS` and the like).
+
 4. Start the server:
 ```bash
 npm start
@@ -91,6 +89,25 @@ restarts it whenever a server file changes; changes to the client need only a pa
 `client/index.html` as a file does not work, because the page talks to the server it was loaded from.
 Players on other computers open `http://<this computer's address>:3000`.
 The page loads nothing from other sites, so a game on a local network works without internet access.
+
+## Tests
+
+```bash
+npm test                      # every suite, a line for each
+npm test -- unit              # a group: unit, server or browser
+npm test -- scenes images     # suites by name
+node tests/browser/scenes.test.js   # one suite, with every check it makes
+```
+- `tests/unit`: functions of the client and server on their own.
+- `tests/server`: the API and sockets of a real server, and `npm run db:setup`.
+- `tests/browser`: the page in a real browser, as players use it.
+
+The suites start their own server on port 3100 (`TEST_PORT`), on the database `cthulhu_vtt_test`
+(`TEST_DB_NAME`) on the PostgreSQL server that `.env` names. They drop that database and make it
+again, so its name must contain "test" and differ from `DB_NAME`: they refuse to run otherwise.
+The browser suites use Chrome or Edge already on the computer; set `BROWSER_PATH` when it is
+elsewhere. Without one they are skipped. A run takes about four minutes, most of it the browser
+suites waiting for messages to fade, as players see them.
 
 ## Architecture
 
@@ -113,9 +130,12 @@ The page loads nothing from other sites, so a game on a local network works with
   /socket        # WebSocket handlers
   /routes        # REST API routes
   /services      # Business logic
-  /db            # Database setup
+  /db            # Database connection, migrations, npm run db:setup
   /middleware    # Express middleware
   /utils         # Utilities
 
 /client          # Frontend application
+
+/tests           # npm test (see Tests)
+  /helpers       # A server on the test database, a browser, checks
 ```

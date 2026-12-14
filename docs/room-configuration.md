@@ -252,21 +252,9 @@ await roomEditor.saveConfig();
 
 ## Migration
 
-To add room configuration to existing database:
-
-```bash
-psql -U admin -d cthulhu_vtt -f server/db/migrations/002_add_room_config.sql
-```
-
-Or run the SQL manually:
-```sql
-ALTER TABLE rooms ADD COLUMN IF NOT EXISTS config JSONB 
-DEFAULT '{
-  "background": "",
-  "dices": [3, 6, 8, 10, 20, 100],
-  "scenes": []
-}'::jsonb;
-```
+The `config` column comes from `server/db/migrations/002_add_room_config.sql`. A database made by
+an older version gets it, like every other change to the tables, from `npm run db:setup`
+(see the README).
 
 ## Best Practices
 

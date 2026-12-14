@@ -9,7 +9,7 @@ ALTER TABLE characters ADD COLUMN IF NOT EXISTS character_type VARCHAR(20) NOT N
 ALTER TABLE characters ALTER COLUMN user_id DROP NOT NULL;
 
 -- Add new unique constraint: only one player character per user per room
-CREATE UNIQUE INDEX characters_player_unique ON characters (room_id, user_id) 
+CREATE UNIQUE INDEX IF NOT EXISTS characters_player_unique ON characters (room_id, user_id)
 WHERE character_type = 'player' AND user_id IS NOT NULL;
 
 -- Add index on character_type for filtering
