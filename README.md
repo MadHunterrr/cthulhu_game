@@ -17,21 +17,50 @@ A real-time Virtual Tabletop application for Call of Cthulhu and other tabletop 
 
 ## Setup
 
+You need Node.js 18 or newer and PostgreSQL 11 or newer.
+
 1. Install dependencies:
 ```bash
 npm install
 ```
 
-2. Create a `.env` file in the root directory:
+2. Create the database and its tables:
+```bash
+createdb -U postgres cthulhu_vtt
+psql -U postgres -d cthulhu_vtt -v ON_ERROR_STOP=1 -f server/db/schema.sql
+psql -U postgres -d cthulhu_vtt -v ON_ERROR_STOP=1 -f server/db/migrations/002_add_room_config.sql
+psql -U postgres -d cthulhu_vtt -v ON_ERROR_STOP=1 -f server/db/migrations/003_add_characters.sql
+psql -U postgres -d cthulhu_vtt -v ON_ERROR_STOP=1 -f server/db/migrations/004_add_character_types.sql
+psql -U postgres -d cthulhu_vtt -v ON_ERROR_STOP=1 -f server/db/migrations/005_add_worlds.sql
+```
+`schema.sql` makes only the first tables, and the migrations add character sheets and worlds:
+all five files are needed, in this order. Run them once, on a new, empty database.
+On Windows, `createdb` and `psql` are in PostgreSQL's `bin` folder, for example
+`C:\Program Files\PostgreSQL\18\bin`.
+
+To update a database made by an older version, run only the migrations it does not have yet, in order.
+
+3. Create a `.env` file in the project root:
 ```env
 PORT=3000
-DATABASE_URL=postgresql://user:password@localhost:5432/cthulhu_vtt
+DB_HOST=localhost
+DB_PORT=5432
+DB_NAME=cthulhu_vtt
+DB_USER=postgres
+DB_PASSWORD=<the database user's password>
 JWT_SECRET=<random string, at least 32 characters>
+# On a server: hides the debug log, which lists every database query
+# NODE_ENV=production
 # Optional: where uploaded images are kept (default: ./uploads)
-UPLOADS_DIR=/var/lib/cthulhu-vtt/uploads
+# UPLOADS_DIR=/var/lib/cthulhu-vtt/uploads
 # Only behind a reverse proxy (nginx, a hosting platform's router): how many of them there are
 # TRUST_PROXY=1
+# Optional: the one other website allowed to call the API (default: any)
+# CLIENT_URL=https://example.com
 ```
+
+The values shown for `PORT` and the database are the defaults. `DB_PASSWORD` has none:
+the server does not start without it, so the database user needs a password.
 
 `JWT_SECRET` signs every session and guest token: whoever knows it can sign in as anyone.
 The server does not start without it, with an example value, or with one shorter than 32 characters.
@@ -51,17 +80,17 @@ Images (scene pictures, room backgrounds and character portraits) are files in `
 not database data: back this folder up together with the database, and keep it on a persistent disk.
 On start, the server moves images that older versions stored in the database into this folder.
 
-3. Set up the database:
-```bash
-psql -U your_user -d cthulhu_vtt -f server/db/schema.sql
-```
-
 4. Start the server:
 ```bash
 npm start
 ```
+It writes `Server running on port 3000` once it is ready. While developing, `npm run dev`
+restarts it whenever a server file changes; changes to the client need only a page reload.
 
-5. Open `client/index.html` in your browser or serve the client folder with a static server.
+5. Open http://localhost:3000 in a browser. The server serves the client itself: opening
+`client/index.html` as a file does not work, because the page talks to the server it was loaded from.
+Players on other computers open `http://<this computer's address>:3000`.
+Browsers need internet access too: the page loads the socket.io client from cdn.socket.io.
 
 ## Architecture
 
