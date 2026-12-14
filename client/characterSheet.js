@@ -766,6 +766,7 @@ class CharacterSheet {
     return `
       <div class="combat-weapons">
         <h4>${i18n.t('room.weapons')}</h4>
+        <div class="weapon-table">
         <div class="weapon-header">
           <span>${i18n.t('room.weaponName')}</span>
           <span>${i18n.t('room.weaponSkill')}</span>
@@ -788,6 +789,7 @@ class CharacterSheet {
             ${canEdit ? `<button class="remove-weapon-btn" data-index="${index}">−</button>` : ''}
           </div>
         `).join('')}
+        </div>
         ${canEdit ? '<button class="add-weapon-btn primary-btn">' + i18n.t('room.addWeapon') + '</button>' : ''}
       </div>
       <div class="combat-armor">
