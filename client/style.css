@@ -490,6 +490,8 @@ header h1 {
 
 .room-header {
   display: flex;
+  flex-wrap: wrap; /* the buttons go below the room's name when they don't fit beside it */
+  row-gap: 15px;
   justify-content: space-between;
   align-items: flex-start;
   margin-bottom: 20px;
@@ -523,6 +525,7 @@ header h1 {
 }
 
 .display-name-control input {
+  min-width: 0; /* may shrink on a narrow screen (an input is otherwise as wide as its default size) */
   padding: 6px 10px;
   background: #1a1a1a;
   color: white;
@@ -984,6 +987,45 @@ header h1 {
 
   .sidebar {
     order: -1;
+  }
+
+  /* The room's name, key and display name: a row of their own, shrinking to the screen's width */
+  .room-header > div:first-child {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  #room-name {
+    overflow-wrap: anywhere;
+  }
+
+  /* Display name: the label above, so the field keeps room to type in */
+  .display-name-control {
+    flex-wrap: wrap;
+  }
+
+  .display-name-control label {
+    flex: 1 1 100%;
+  }
+
+  /* The room's buttons get a row of their own, shared out across the screen's width
+     (".room-header >" outweighs the ".room-header > div" rule) */
+  .room-header > .room-header-actions {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+  }
+
+  .room-header-actions button {
+    flex: 1 1 auto;
+  }
+
+  /* New room: name, world and button one under another */
+  .room-controls {
+    flex-wrap: wrap;
+  }
+
+  .room-controls > * {
+    flex: 1 1 100%;
   }
 }
 
