@@ -37,6 +37,7 @@ function init() {
   setupAuthListeners();
   setupRoomListeners();
   setupSessionHandlers();
+  setupMessageSeeThrough();
   // The room's Scenes / Player Cards tabs work from the start, not only once a room has loaded
   characterSheet.bindPageListeners();
   // Don't call setupSocketListeners here - it will be called after socket connects
@@ -901,17 +902,48 @@ function processNextDiceAnimation() {
   }, 1000);
 }
 
+const MAX_MESSAGES = 3;
+const MESSAGE_TIME = 5000;
+
+// Toasts, top right, over the page's buttons: they must never stand in their way (see the
+// #message-container styles). At most three at a time; a message shown again replaces its copy.
 function showMessage(message, type = 'info') {
   const container = document.getElementById('message-container');
+
+  for (const shown of container.querySelectorAll('.message')) {
+    if (shown.textContent === message && shown.classList.contains(type)) removeMessage(shown);
+  }
+  while (container.children.length >= MAX_MESSAGES) {
+    removeMessage(container.firstElementChild);
+  }
+
   const messageEl = document.createElement('div');
   messageEl.className = `message ${type}`;
   messageEl.textContent = message;
+  if (type === 'error') messageEl.setAttribute('role', 'alert');
+  // On a touch screen a tap closes it (with a mouse, clicks go through it)
+  messageEl.addEventListener('click', () => removeMessage(messageEl));
+  messageEl.hideTimer = setTimeout(() => removeMessage(messageEl), MESSAGE_TIME);
 
   container.appendChild(messageEl);
+}
 
-  setTimeout(() => {
-    messageEl.remove();
-  }, 5000);
+function removeMessage(messageEl) {
+  clearTimeout(messageEl.hideTimer);
+  messageEl.remove();
+}
+
+// With a mouse, a toast under the pointer turns see-through, to show the button under it
+function setupMessageSeeThrough() {
+  document.addEventListener('pointermove', (event) => {
+    if (event.pointerType !== 'mouse') return;
+    for (const messageEl of document.querySelectorAll('#message-container .message')) {
+      const box = messageEl.getBoundingClientRect();
+      const over = event.clientX >= box.left && event.clientX <= box.right &&
+        event.clientY >= box.top && event.clientY <= box.bottom;
+      messageEl.classList.toggle('see-through', over);
+    }
+  }, { passive: true });
 }
 
 function setupCopyButton(roomKey) {
