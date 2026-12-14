@@ -30,16 +30,25 @@ const generateRoomKey = () => {
   return key;
 };
 
+const MAX_FIRST_SCENE_NAME_LENGTH = 100;
+
+// A name the host's page gives the first scene, in its own language, or the default
+const firstSceneName = (value, fallback) => {
+  const name = typeof value === 'string' ? value.trim() : '';
+  return name && name.length <= MAX_FIRST_SCENE_NAME_LENGTH ? name : fallback;
+};
+
 // The scene a room starts with: one subscene, which players see and which is current.
 // The host's page used to make it up for itself only, so until the host first saved, players
-// of a new room saw no scene at all. Same ids and names the host's page gives that scene.
-const firstScenes = () => [{
+// of a new room saw no scene at all. Same ids the host's page gives that scene; names
+// ({ scene, subScene }) come from the page creating the room, so they are in its language.
+const firstScenes = (names) => [{
   id: 'default',
-  name: 'Default Scene',
+  name: firstSceneName(names?.scene, 'Default Scene'),
   isAvailable: true,
   subScenes: [{
     id: 'default',
-    name: 'Main',
+    name: firstSceneName(names?.subScene, 'Main'),
     isAvailable: true,
     isSelected: true,
     isMap: false,
@@ -65,7 +74,7 @@ export const addMissingFirstScenes = async () => {
   }
 };
 
-export const createRoom = async (name, hostId, worldId = null) => {
+export const createRoom = async (name, hostId, worldId = null, firstSceneNames = null) => {
   if (!name || !hostId) {
     throw new Error('Room name and host ID are required');
   }
@@ -100,7 +109,7 @@ export const createRoom = async (name, hostId, worldId = null) => {
     );
     const withScenes = await client.query(
       `${GIVE_FIRST_SCENES} AND id = $2 RETURNING *`,
-      [JSON.stringify(firstScenes()), roomResult.rows[0].id]
+      [JSON.stringify(firstScenes(firstSceneNames)), roomResult.rows[0].id]
     );
 
     const room = withScenes.rows[0] || roomResult.rows[0];

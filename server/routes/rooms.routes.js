@@ -438,7 +438,8 @@ router.delete('/:roomId/characters/:characterId', loadRoomAccess, requireHost, a
 // Create a new room
 router.post('/', async (req, res) => {
   try {
-    const { name, worldId } = req.body;
+    // firstSceneNames (optional): { scene, subScene }, the first scene's names in the page's language
+    const { name, worldId, firstSceneNames } = req.body;
 
     if (!name) {
       return sendError(res, HTTP_STATUS.BAD_REQUEST, 'Room name is required');
@@ -453,7 +454,7 @@ router.post('/', async (req, res) => {
       }
     }
 
-    const room = await roomService.createRoom(name, req.user.id, targetWorldId);
+    const room = await roomService.createRoom(name, req.user.id, targetWorldId, firstSceneNames);
 
     res.status(HTTP_STATUS.CREATED).json({
       message: 'Room created successfully',

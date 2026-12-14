@@ -2,7 +2,7 @@
 import { api } from './api.js';
 import { i18n } from './i18n.js';
 import { socket as socketClient } from './socket.js';
-import { escapeHtml, cssImageUrl, safeImageUrl, ROOM_IMAGE_TYPES, isRoomImageType, uploadErrorKey } from './utils.js';
+import { escapeHtml, cssImageUrl, safeImageUrl, ROOM_IMAGE_TYPES, isRoomImageType, uploadErrorMessage } from './utils.js';
 
 class RoomEditor {
   constructor() {
@@ -601,11 +601,11 @@ class RoomEditor {
     if (this.isHost && (!this.roomConfig.scenes || this.roomConfig.scenes.length === 0)) {
       this.roomConfig.scenes = [{
         id: 'default',
-        name: 'Default Scene',
+        name: i18n.t('room.defaultSceneName'),
         isAvailable: true,
         subScenes: [{
           id: 'default',
-          name: 'Main',
+          name: i18n.t('room.defaultSubsceneName'),
           isAvailable: true,
           isSelected: true,
           isMap: false,
@@ -651,10 +651,10 @@ class RoomEditor {
       if (!this.roomConfig.scenes || this.roomConfig.scenes.length === 0) {
         this.roomConfig.scenes = [{
           id: 'default',
-          name: 'Default Scene',
+          name: i18n.t('room.defaultSceneName'),
           subScenes: [{
             id: 'default',
-            name: 'Main',
+            name: i18n.t('room.defaultSubsceneName'),
             isMap: false,
             resource: ''
           }]
@@ -711,11 +711,11 @@ class RoomEditor {
         dices: [3, 6, 8, 10, 20, 100],
         scenes: [{
           id: 'default',
-          name: 'Default Scene',
+          name: i18n.t('room.defaultSceneName'),
           isCurrent: false,
           subScenes: [{
             id: 'default',
-            name: 'Main',
+            name: i18n.t('room.defaultSubsceneName'),
             isSelected: false,
             isMap: false,
             resource: ''
@@ -740,7 +740,7 @@ class RoomEditor {
     
     if (this.isEditorMode) {
       toggleBtn.classList.add('active');
-      toggleBtn.textContent = 'View Mode';
+      toggleBtn.textContent = i18n.t('room.viewMode');
       roomView.classList.add('editor-mode');
       
       // Show add buttons and close buttons
@@ -748,7 +748,7 @@ class RoomEditor {
       document.getElementById('add-subscene-btn').classList.remove('hidden');
     } else {
       toggleBtn.classList.remove('active');
-      toggleBtn.textContent = 'Editor Mode';
+      toggleBtn.textContent = i18n.t('room.editorMode');
       roomView.classList.remove('editor-mode');
       
       // Hide add buttons
@@ -784,7 +784,7 @@ class RoomEditor {
         currentTab.dataset.sceneId = 'current';
         
         const span = document.createElement('span');
-        span.textContent = i18n.t('room.current') || 'Current';
+        span.textContent = i18n.t('room.current');
         span.className = 'tab-name';
         currentTab.appendChild(span);
         
@@ -823,7 +823,7 @@ class RoomEditor {
         checkbox.type = 'checkbox';
         checkbox.checked = scene.isAvailable;
         checkbox.className = 'availability-checkbox';
-        checkbox.title = 'Available for clients';
+        checkbox.title = i18n.t('room.availableForPlayers');
         checkbox.onclick = (e) => {
           e.stopPropagation();
           this.toggleSceneAvailability(scene.id);
@@ -836,7 +836,7 @@ class RoomEditor {
         const editBtn = document.createElement('button');
         editBtn.className = 'edit-btn';
         editBtn.textContent = '✎';
-        editBtn.title = 'Rename scene';
+        editBtn.title = i18n.t('room.renameScene');
         editBtn.onclick = (e) => {
           e.stopPropagation();
           this.renameScene(scene.id);
@@ -847,7 +847,7 @@ class RoomEditor {
           const closeBtn = document.createElement('button');
           closeBtn.className = 'close-btn';
           closeBtn.textContent = '×';
-          closeBtn.title = 'Delete scene';
+          closeBtn.title = i18n.t('room.deleteScene');
           closeBtn.onclick = (e) => {
             e.stopPropagation();
             this.deleteScene(scene.id);
@@ -912,7 +912,7 @@ class RoomEditor {
         const selectBtn = document.createElement('button');
         selectBtn.className = 'select-btn' + (subscene.isSelected ? ' selected' : '');
         selectBtn.textContent = '\u2713';
-        selectBtn.title = 'Mark as selected (shown in Current tab)';
+        selectBtn.title = i18n.t('room.markSelected');
         selectBtn.onclick = (e) => {
           e.stopPropagation();
           this.toggleSubsceneSelection(subscene.id);
@@ -923,7 +923,7 @@ class RoomEditor {
         checkbox.type = 'checkbox';
         checkbox.checked = subscene.isAvailable;
         checkbox.className = 'availability-checkbox';
-        checkbox.title = 'Available for clients';
+        checkbox.title = i18n.t('room.availableForPlayers');
         checkbox.onclick = (e) => {
           e.stopPropagation();
           this.toggleSubsceneAvailability(subscene.id);
@@ -934,14 +934,14 @@ class RoomEditor {
         mapCheckbox.type = 'checkbox';
         mapCheckbox.checked = !!subscene.isMap;
         mapCheckbox.className = 'availability-checkbox';
-        mapCheckbox.title = 'Treat this subscene as map';
+        mapCheckbox.title = i18n.t('room.treatAsMap');
         mapCheckbox.onclick = (e) => {
           e.stopPropagation();
           this.toggleSubsceneIsMap(subscene.id);
         };
         const mapLabel = document.createElement('span');
         mapLabel.className = 'map-label';
-        mapLabel.textContent = 'Map';
+        mapLabel.textContent = i18n.t('room.mapLabel');
         tab.appendChild(mapCheckbox);
         tab.appendChild(mapLabel);
       }
@@ -951,7 +951,7 @@ class RoomEditor {
         const editBtn = document.createElement('button');
         editBtn.className = 'edit-btn';
         editBtn.textContent = '✎';
-        editBtn.title = 'Rename subscene';
+        editBtn.title = i18n.t('room.renameSubscene');
         editBtn.onclick = (e) => {
           e.stopPropagation();
           this.renameSubscene(subscene.id);
@@ -962,14 +962,14 @@ class RoomEditor {
         mapCheckbox.type = 'checkbox';
         mapCheckbox.checked = !!subscene.isMap;
         mapCheckbox.className = 'availability-checkbox';
-        mapCheckbox.title = 'Treat this subscene as map';
+        mapCheckbox.title = i18n.t('room.treatAsMap');
         mapCheckbox.onclick = (e) => {
           e.stopPropagation();
           this.toggleSubsceneIsMap(subscene.id);
         };
         const mapLabel = document.createElement('span');
         mapLabel.className = 'map-label';
-        mapLabel.textContent = 'Map';
+        mapLabel.textContent = i18n.t('room.mapLabel');
         tab.appendChild(mapCheckbox);
         tab.appendChild(mapLabel);
         
@@ -977,7 +977,7 @@ class RoomEditor {
           const closeBtn = document.createElement('button');
           closeBtn.className = 'close-btn';
           closeBtn.textContent = '×';
-          closeBtn.title = 'Delete subscene';
+          closeBtn.title = i18n.t('room.deleteSubscene');
           closeBtn.onclick = (e) => {
             e.stopPropagation();
             this.deleteSubscene(subscene.id);
@@ -1209,7 +1209,7 @@ class RoomEditor {
         toolbar.innerHTML = `
           <button id="change-resource-btn" class="secondary-btn">${i18n.t('room.changeImage')}</button>
           <button id="remove-resource-btn" class="secondary-btn">${i18n.t('room.removeImage')}</button>
-          ${currentSubscene.isMap ? `<button id="reset-icons-btn" class="secondary-btn">Reset Icons</button>` : ''}
+          ${currentSubscene.isMap ? `<button id="reset-icons-btn" class="secondary-btn">${i18n.t('room.resetIcons')}</button>` : ''}
           ${currentSubscene.resourceName ? `<span class="resource-info">${escapeHtml(currentSubscene.resourceName)} (${escapeHtml(this.formatFileSize(currentSubscene.resourceSize))})</span>` : ''}
         `;
         display.appendChild(toolbar);
@@ -1236,9 +1236,9 @@ class RoomEditor {
 
   formatFileSize(bytes) {
     if (!bytes) return '';
-    if (bytes < 1024) return bytes + ' B';
-    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
-    return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+    if (bytes < 1024) return i18n.t('room.sizeBytes', { size: bytes });
+    if (bytes < 1024 * 1024) return i18n.t('room.sizeKB', { size: (bytes / 1024).toFixed(1) });
+    return i18n.t('room.sizeMB', { size: (bytes / (1024 * 1024)).toFixed(1) });
   }
 
   async removeResource() {
@@ -1269,7 +1269,7 @@ class RoomEditor {
       isAvailable: true,
       subScenes: [{
         id: `subscene_${Date.now()}`,
-        name: 'Main',
+        name: i18n.t('room.defaultSubsceneName'),
         isAvailable: true,
         resource: ''
       }]
@@ -1481,7 +1481,7 @@ class RoomEditor {
       
       // Validate file size (max 5MB)
       if (file.size > 5 * 1024 * 1024) {
-        alert(i18n.t('messages.fileTooLarge'));
+        alert(i18n.t('messages.fileTooLarge', { size: 5 }));
         return;
       }
       
@@ -1511,7 +1511,7 @@ class RoomEditor {
         alert(i18n.t('messages.imageUploadedSuccess'));
       } catch (error) {
         console.error('Failed to upload image:', error);
-        alert(i18n.t(uploadErrorKey(error)));
+        alert(uploadErrorMessage(error));
         this.displayCurrentResource();
       }
     };
@@ -1810,7 +1810,7 @@ class RoomEditor {
 
       // Check file size (10MB limit)
       if (file.size > 10 * 1024 * 1024) {
-        alert('File size must be less than 10MB');
+        alert(i18n.t('messages.fileTooLarge', { size: 10 }));
         return;
       }
 
@@ -1834,7 +1834,7 @@ class RoomEditor {
         socketClient.broadcastBackground(this.currentRoom.id, backgroundUrl);
       } catch (error) {
         console.error('Failed to upload background:', error);
-        alert(error.status === 415 ? i18n.t(uploadErrorKey(error)) : 'Failed to upload background');
+        alert(uploadErrorMessage(error));
       }
     };
     

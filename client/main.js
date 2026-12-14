@@ -138,7 +138,7 @@ async function handleQuickJoin() {
     socket.connectGuest(response.guestToken);
     setupSocketListeners();
     socket.joinRoom(null, roomKey);
-    showMessage(`${i18n.t('messages.joined')} ${response.room.name}`, 'success');
+    showMessage(i18n.t('messages.joinedRoom', { name: response.room.name }), 'success');
 
   } catch (error) {
     const message = error.code === 'NICKNAME_TAKEN'
@@ -397,7 +397,7 @@ function renderRooms() {
     roomEl.className = 'room-item';
     roomEl.innerHTML = `
       <span>${escapeHtml(room.name)}</span>
-      <button class="join-room-btn" data-room-id="${escapeHtml(room.id)}">Join</button>
+      <button class="join-room-btn" data-room-id="${escapeHtml(room.id)}">${escapeHtml(i18n.t('rooms.joinButton'))}</button>
     `;
 
     // Add listener directly to avoid memory leaks
@@ -526,7 +526,7 @@ function setupSocketListeners() {
     }
     
     if (roomKeyEl) {
-      const keyValue = data.room.unique_key || 'NO-KEY';
+      const keyValue = data.room.unique_key || '—';
       roomKeyEl.textContent = keyValue;
       console.log('Set room key to:', keyValue);
     } else {
@@ -657,7 +657,7 @@ function setupSocketListeners() {
   });
 
   socket.onError((data) => {
-    showMessage(tooManyAttemptsMessage(data) || data.message, 'error');
+    showMessage(tooManyAttemptsMessage(data) || i18n.serverMessage(data?.message) || i18n.t('messages.requestFailed'), 'error');
   });
 }
 

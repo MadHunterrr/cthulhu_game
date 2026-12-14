@@ -110,7 +110,7 @@
             </div>
           </div>
           <div class="room-header-actions">
-            <button id="upload-background-btn" class="hidden" title="Upload room background">🖼️ Background</button>
+            <button id="upload-background-btn" class="hidden" data-i18n="room.uploadBackgroundButton" data-i18n-title="room.uploadBackgroundTitle" title="Upload room background">🖼️ Background</button>
             <button id="toggle-editor-btn" class="hidden" data-i18n="room.editorMode">Editor Mode</button>
             <button id="delete-room-btn" class="hidden danger-btn" data-i18n="room.deleteRoomButton">Delete Room</button>
             <button id="leave-room-btn" data-i18n="room.leaveButton">Leave Room</button>
@@ -130,7 +130,7 @@
             <div id="scene-tabs" class="scene-tabs">
               <div class="tabs-container">
                 <!-- Scene tabs are generated here once the room has loaded -->
-                <button id="add-scene-btn" class="tab-btn add-btn hidden" title="Add Scene">+</button>
+                <button id="add-scene-btn" class="tab-btn add-btn hidden" data-i18n-title="room.addScene" title="Add Scene">+</button>
               </div>
             </div>
 
@@ -139,7 +139,7 @@
               <!-- SubScene Tabs (Left) -->
               <div id="subscene-tabs" class="subscene-tabs">
                 <!-- Subscene tabs are generated here once the room has loaded -->
-                <button id="add-subscene-btn" class="tab-btn vertical add-btn hidden" title="Add SubScene">+</button>
+                <button id="add-subscene-btn" class="tab-btn vertical add-btn hidden" data-i18n-title="room.addSubscene" title="Add SubScene">+</button>
               </div>
 
               <!-- Scene Display -->
@@ -200,7 +200,8 @@
     <div id="message-container" aria-live="polite"></div>
   </div>
 
-  <script src="https://cdn.socket.io/4.6.1/socket.io.min.js"></script>
+  <!-- Served by the game's own server, in the server's version: works without internet access -->
+  <script src="/socket.io/socket.io.min.js"></script>
   <script type="module" src="main.js"></script>
 </body>
 </html>

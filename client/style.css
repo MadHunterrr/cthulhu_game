@@ -1711,18 +1711,21 @@ header h1 {
   border-color: #333;
 }
 
+/* Two equal columns that never grow past the card, whatever the length of the texts */
 .derived-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 15px;
 }
 
+/* What does not fit beside the values (the starting sanity note) goes to the next line */
 .derived-item {
   background: #0a0a0a;
   padding: 10px 15px;
   border-radius: 6px;
   border: 1px solid #333;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
 }
@@ -2579,10 +2582,6 @@ header h1 {
   .derived-grid {
     grid-template-columns: 1fr;
     gap: 10px;
-  }
-
-  .derived-item {
-    flex-wrap: wrap;
   }
 
   /* Weapons keep their table and scroll sideways, so each value stays under its heading */

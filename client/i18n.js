@@ -41,6 +41,19 @@ class I18n {
     );
   }
 
+  // The server's messages are in English: they are translated by their exact text (serverErrors
+  // in the locale), with each number standing as {0}, {1}…, so that "Password must be at least
+  // 6 characters" matches "Password must be at least {0} characters". A message the locale
+  // does not know is returned as it came.
+  serverMessage(text) {
+    if (typeof text !== 'string' || !text) return '';
+    const numbers = [];
+    const pattern = text.replace(/\d+/g, (n) => `{${numbers.push(n) - 1}}`);
+    const translated = this.currentTranslations.serverErrors?.[pattern];
+    if (typeof translated !== 'string') return text;
+    return translated.replace(/\{(\d+)\}/g, (placeholder, i) => numbers[i] ?? placeholder);
+  }
+
   updatePageTranslations() {
     // Update all elements with data-i18n attribute
     document.querySelectorAll('[data-i18n]').forEach(element => {

@@ -1,3 +1,5 @@
+import { i18n } from './i18n.js';
+
 // API configuration. The server serves this client, so the API is on the page's own origin.
 const API_URL = '/api';
 
@@ -35,7 +37,9 @@ class API {
     const data = await response.json().catch(() => ({}));
 
     if (!response.ok) {
-      const error = new Error(data.error || 'Request failed');
+      // The server's text, in the interface's language; serverError keeps it as it came
+      const error = new Error(i18n.serverMessage(data.error) || i18n.t('messages.requestFailed'));
+      error.serverError = data.error;
       error.status = response.status;
       error.code = data.code;
       error.retryAfter = data.retryAfter;
@@ -101,9 +105,11 @@ class API {
 
   // Rooms
   async createRoom(name, worldId = null) {
+    // The room's first scene is named in the interface's language
+    const firstSceneNames = { scene: i18n.t('room.defaultSceneName'), subScene: i18n.t('room.defaultSubsceneName') };
     return this.request('/rooms', {
       method: 'POST',
-      body: JSON.stringify({ name, worldId })
+      body: JSON.stringify({ name, worldId, firstSceneNames })
     });
   }
 

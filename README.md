@@ -90,7 +90,7 @@ restarts it whenever a server file changes; changes to the client need only a pa
 5. Open http://localhost:3000 in a browser. The server serves the client itself: opening
 `client/index.html` as a file does not work, because the page talks to the server it was loaded from.
 Players on other computers open `http://<this computer's address>:3000`.
-Browsers need internet access too: the page loads the socket.io client from cdn.socket.io.
+The page loads nothing from other sites, so a game on a local network works without internet access.
 
 ## Architecture
 

@@ -2,7 +2,7 @@
 import { api } from './api.js';
 import { i18n } from './i18n.js';
 import { socket as socketClient } from './socket.js';
-import { escapeHtml as esc, safeImageUrl, ROOM_IMAGE_TYPES, isRoomImageType, uploadErrorKey } from './utils.js';
+import { escapeHtml as esc, safeImageUrl, ROOM_IMAGE_TYPES, isRoomImageType, uploadErrorMessage } from './utils.js';
 
 const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
@@ -474,9 +474,9 @@ class CharacterSheet {
         <div class="character-header">
           <div class="portrait-upload">
             ${portrait
-              ? `<img src="${esc(portrait)}" alt="Portrait" class="character-portrait" />`
+              ? `<img src="${esc(portrait)}" alt="${esc(i18n.t('room.portraitAlt'))}" class="character-portrait" />`
               : '<div class="portrait-placeholder">📷</div>'}
-            ${canEdit ? '<button class="upload-portrait-btn" data-i18n="room.uploadPortrait">Upload Portrait</button>' : ''}
+            ${canEdit ? `<button class="upload-portrait-btn">${esc(i18n.t('room.uploadPortrait'))}</button>` : ''}
           </div>
           <div class="character-basic-info">
             <input type="text" class="char-name-input" value="${esc(data.investigatorInfo?.name || '')}"
@@ -665,7 +665,7 @@ class CharacterSheet {
         <input type="number" data-derived="sanity-current" value="${esc(sanity.current)}" ${canEdit ? '' : 'readonly'} />
         <span>/</span>
         <input type="number" data-derived="sanity-max" value="${esc(sanity.maximum)}" ${canEdit ? '' : 'readonly'} />
-        <span class="derived-note">(Start: ${esc(sanity.startingValue)})</span>
+        <span class="derived-note">${esc(i18n.t('room.startingSanity', { value: sanity.startingValue }))}</span>
       </div>
       <div class="derived-item">
         <label>${i18n.t('room.magic')}</label>
@@ -1347,7 +1347,7 @@ class CharacterSheet {
       if (!file) return;
 
       if (file.size > 5 * 1024 * 1024) {
-        alert(i18n.t('messages.fileTooLarge'));
+        alert(i18n.t('messages.fileTooLarge', { size: 5 }));
         return;
       }
 
@@ -1371,7 +1371,7 @@ class CharacterSheet {
         this.renderSheet();
       } catch (error) {
         console.error('Failed to upload portrait:', error);
-        alert(i18n.t(uploadErrorKey(error)));
+        alert(uploadErrorMessage(error));
       }
     };
 
@@ -1639,7 +1639,7 @@ class CharacterSheet {
     const armorRating = container.querySelector('[data-combat="armor-rating"]')?.value;
     const armorDesc = container.querySelector('[data-combat="armor-desc"]')?.value;
     if (armorRating !== undefined) character.character_data.combat.armorRating = parseInt(armorRating) || 0;
-    if (armorDesc !== undefined) character.character_data.combat.armorDescription = armorDesc || 'None';
+    if (armorDesc !== undefined) character.character_data.combat.armorDescription = armorDesc || i18n.t('messages.armorNone');
 
     // Update possessions/equipment
     if (!character.character_data.possessionsEquipment) character.character_data.possessionsEquipment = {};

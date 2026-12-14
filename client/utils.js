@@ -1,3 +1,5 @@
+import { i18n } from './i18n.js';
+
 // Escapes a value for use inside HTML text or a quoted HTML attribute
 export function escapeHtml(value) {
   if (value === null || value === undefined) return '';
@@ -27,11 +29,14 @@ export function isRoomImageType(file) {
   return !file.type || ROOM_IMAGE_TYPES.split(',').includes(file.type);
 }
 
-// The message (an i18n key) for a failed image upload
-export function uploadErrorKey(error) {
-  if (error?.status === 413) return 'messages.fileTooLarge';
-  if (error?.status === 415) return 'messages.invalidFileType';
-  return 'messages.failedToUploadImage';
+// The server takes images up to this size (MAX_IMAGE_BYTES in server/services/image.service.js)
+const SERVER_IMAGE_LIMIT_MB = 10;
+
+// The message for a failed image upload
+export function uploadErrorMessage(error) {
+  if (error?.status === 413) return i18n.t('messages.fileTooLarge', { size: SERVER_IMAGE_LIMIT_MB });
+  if (error?.status === 415) return i18n.t('messages.invalidFileType');
+  return i18n.t('messages.failedToUploadImage');
 }
 
 // For CSS url("..."): only safe addresses, which contain no quotes or brackets
