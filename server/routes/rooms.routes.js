@@ -5,10 +5,11 @@ import * as imageService from '../services/image.service.js';
 import { authenticateToken, authenticateUserOrGuest } from '../middleware/auth.middleware.js';
 import { HTTP_STATUS, SOCKET_EVENTS } from '../utils/constants.js';
 import { logger } from '../utils/logger.js';
-import { getIO, closeRoomSafe } from '../socket/index.js';
+import { getIO, closeRoomSafe, removeOldKeyHoldersSafe, removeCharacterHoldersSafe } from '../socket/index.js';
 import { broadcastCharacter, emitPerViewer, roomChannel } from '../socket/broadcast.js';
 import { signGuestToken, verifyToken, isGuestPayload } from '../utils/tokens.js';
 import { limits, requestAddress, sendTooManyAttempts } from '../utils/rateLimit.js';
+import { guestTokenOwns } from '../services/session.service.js';
 import {
   characterViewFor,
   filterConfigForPlayer,
@@ -22,6 +23,9 @@ const router = express.Router();
 
 const MAX_NICKNAME_LENGTH = 30;
 const MAX_ROOM_NAME_LENGTH = 100;
+// Guest tokens a page may send as proof of owning a character (see guestTokensOf)
+const MAX_GUEST_TOKENS = 20;
+const MAX_TOKEN_LENGTH = 2000;
 const CHARACTER_TYPES = ['player', 'npc'];
 
 const parseId = (value) => {
@@ -137,25 +141,42 @@ const sendImageError = (res, error, logLabel) => {
   sendError(res, HTTP_STATUS.INTERNAL_SERVER_ERROR, 'Failed to save image');
 };
 
-// The guest's own character, if the stored guest token proves ownership
-const findOwnGuestCharacter = async (guestToken, roomId, nickname) => {
-  if (typeof guestToken !== 'string' || !guestToken) return null;
-
-  try {
-    const payload = verifyToken(guestToken);
-    if (!isGuestPayload(payload) || payload.roomId !== roomId) return null;
-
-    const character = await roomService.getCharacterInRoom(payload.characterId, roomId);
-    if (!character || character.user_id !== null) return null;
-
-    return character.character_data?.investigatorInfo?.name === nickname ? character : null;
-  } catch (error) {
-    return null;
-  }
+// The guest tokens a page keeps for this nickname, from every key the room had (guestTokens),
+// or one (guestToken, as pages sent before keys could change)
+const guestTokensOf = (body) => {
+  const tokens = Array.isArray(body?.guestTokens) ? body.guestTokens.slice(0, MAX_GUEST_TOKENS) : [];
+  if (body?.guestToken) tokens.unshift(body.guestToken);
+  return tokens.filter((token) => typeof token === 'string' && token.length > 0 && token.length <= MAX_TOKEN_LENGTH);
 };
 
-const isNicknameTaken = async (roomId, nickname) => {
+// The guest's own character with this nickname, if one of the guest's tokens proves it.
+// A token from before the room's key changed still does, so that guests come back to their
+// characters with the new key; one from before the character moved to another device doesn't.
+const findOwnGuestCharacter = async (guestTokens, roomId, nickname) => {
+  for (const guestToken of guestTokens) {
+    let payload;
+    try {
+      payload = verifyToken(guestToken);
+    } catch {
+      continue;
+    }
+    if (!isGuestPayload(payload) || payload.roomId !== roomId) continue;
+
+    const character = await roomService.getCharacterInRoom(payload.characterId, roomId);
+    if (character && character.user_id === null &&
+        character.character_data?.investigatorInfo?.name === nickname &&
+        guestTokenOwns(payload, character)) {
+      return character;
+    }
+  }
+  return null;
+};
+
+const isNicknameTaken = async (room, nickname) => {
+  const roomId = room.id;
   if (await roomService.findCharacterByName(roomId, nickname)) return true;
+  // The name the host took in the room
+  if (room.host_display_name === nickname) return true;
 
   const participants = await roomService.getRoomParticipants(roomId);
   if (participants.some((participant) => participant.username === nickname)) return true;
@@ -207,7 +228,8 @@ router.get('/key/:roomKey', async (req, res) => {
 
 // Join a room as a guest by key. Returns the guest's character and a guest token
 // that proves ownership of it. A nickname already used in the room can only be
-// reclaimed with that character's guest token.
+// reclaimed with that character's guest token, or, on another device, once the host
+// let it be taken back (see roomService.releaseGuestCharacter).
 router.post('/key/:roomKey/guest', async (req, res) => {
   try {
     const nickname = typeof req.body?.nickname === 'string' ? req.body.nickname.trim() : '';
@@ -219,17 +241,27 @@ router.post('/key/:roomKey/guest', async (req, res) => {
     const address = takeRoomKeyAttempt(req, res);
     if (!address) return;
 
+    // Before the key is read: the token is issued as of this moment, so a key changed
+    // meanwhile ends it too (see session.service.js)
+    const keyCheckedAt = Date.now();
     const room = await roomService.getRoomByKey(req.params.roomKey);
     if (!room) {
       return sendError(res, HTTP_STATUS.NOT_FOUND, 'Room not found');
     }
     limits.roomKey.giveBack(address);
 
-    let character = await findOwnGuestCharacter(req.body.guestToken, room.id, nickname);
+    let character = await findOwnGuestCharacter(guestTokensOf(req.body), room.id, nickname);
     let created = false;
+    let takenBack = false;
 
     if (!character) {
-      if (await isNicknameTaken(room.id, nickname)) {
+      // The character is this device's from the moment its token is issued
+      character = await roomService.takeReleasedCharacter(room.id, nickname, new Date(keyCheckedAt));
+      takenBack = Boolean(character);
+    }
+
+    if (!character) {
+      if (await isNicknameTaken(room, nickname)) {
         return sendError(res, HTTP_STATUS.CONFLICT, 'This nickname is already taken in this room',
           { code: 'NICKNAME_TAKEN' });
       }
@@ -237,10 +269,13 @@ router.post('/key/:roomKey/guest', async (req, res) => {
       created = true;
     }
 
-    const guestToken = signGuestToken({ roomId: room.id, characterId: character.id, nickname });
+    const guestToken = signGuestToken({ roomId: room.id, characterId: character.id, nickname, issuedAt: keyCheckedAt });
 
     if (created) {
       await broadcastCharacterSafe(room, 'character:created', character);
+    }
+    if (takenBack) {
+      await removeCharacterHoldersSafe(room.id, character.id);
     }
 
     res.json({
@@ -414,6 +449,27 @@ router.post('/:roomId/characters', loadRoomAccess, async (req, res) => {
   }
 });
 
+// Lets the guest who plays this character take it back on another device: with the room's
+// key and the nickname alone, for an hour (host only, guests' characters only). The device
+// that has it now is out once it is taken.
+router.post('/:roomId/characters/:characterId/release', loadRoomAccess, requireHost, async (req, res) => {
+  try {
+    const characterId = parseId(req.params.characterId);
+    const character = characterId
+      ? await roomService.releaseGuestCharacter(characterId, req.room.id)
+      : null;
+    if (!character) {
+      return sendError(res, HTTP_STATUS.NOT_FOUND, 'No guest character to release');
+    }
+
+    logger.info('Guest character released:', { roomId: req.room.id, characterId: character.id });
+    res.json({ reclaimUntil: character.reclaim_until });
+  } catch (error) {
+    logger.error('Release character error:', error);
+    sendError(res, HTTP_STATUS.INTERNAL_SERVER_ERROR, 'Failed to release the character');
+  }
+});
+
 // Delete character (host only)
 router.delete('/:roomId/characters/:characterId', loadRoomAccess, requireHost, async (req, res) => {
   try {
@@ -566,22 +622,24 @@ router.post('/:roomId/leave', async (req, res) => {
   }
 });
 
-// Update room scene (host only)
-router.put('/:roomId/scene', loadRoomAccess, requireHost, async (req, res) => {
+// A new room key (host only). Whoever came in with the old key is out: guests and players
+// come back with the new one, to their own characters (see roomService.changeRoomKey).
+router.post('/:roomId/key', loadRoomAccess, requireHost, async (req, res) => {
   try {
-    const room = await roomService.updateRoomScene(req.room.id, req.body.sceneData);
+    const room = await roomService.changeRoomKey(req.room.id);
+    if (!room) {
+      return sendError(res, HTTP_STATUS.NOT_FOUND, 'Room not found');
+    }
 
-    res.json({
-      message: 'Scene updated successfully',
-      room
-    });
+    await removeOldKeyHoldersSafe(room);
+
+    res.json({ roomKey: room.unique_key });
   } catch (error) {
-    logger.error('Update scene error:', error);
-    sendError(res, HTTP_STATUS.INTERNAL_SERVER_ERROR, 'Failed to update scene');
+    logger.error('Change room key error:', error);
+    sendError(res, HTTP_STATUS.INTERNAL_SERVER_ERROR, 'Failed to change the room key');
   }
 });
 
-// Update room config (host only)
 // Upload an image for the room (host only): the file itself is the request body.
 // Answers with its address, to put into the config.
 router.post('/:roomId/images', loadRoomAccess, requireHost, readImageBody, async (req, res) => {
@@ -594,6 +652,7 @@ router.post('/:roomId/images', loadRoomAccess, requireHost, readImageBody, async
   }
 });
 
+// Update room config (host only)
 router.put('/:roomId/config', loadRoomAccess, requireHost, async (req, res) => {
   try {
     const { config } = req.body;

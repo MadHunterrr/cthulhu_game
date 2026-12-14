@@ -25,6 +25,31 @@ app.use((req, res, next) => {
   next();
 });
 
+// What the page may load and run: its own scripts only (an injected <script> or onerror=
+// does nothing), images from this server or legacy data URLs, connections to this server
+// only. Inline styles stay allowed: the page sets them in its markup and code. No other site
+// may show the page in a frame (clickjacking). Uploaded images set their own, stricter policy.
+const SECURITY_HEADERS = {
+  'Content-Security-Policy': [
+    "default-src 'self'",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data:",
+    "connect-src 'self'",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'none'"
+  ].join('; '),
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'same-origin'
+};
+app.use((req, res, next) => {
+  res.set(SECURITY_HEADERS);
+  next();
+});
+
 // JSON bodies: room configs and character sheets, which hold image addresses, not images (those
 // come to their own routes, up to 10 MB). Socket messages have the same 1 MB limit (socket.io's).
 // The client sends no forms, so no other body is read.

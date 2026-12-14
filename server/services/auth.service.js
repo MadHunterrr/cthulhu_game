@@ -40,15 +40,28 @@ export const checkRegistration = ({ username, email, password } = {}) => {
     return { error: 'Email address is not valid' };
   }
 
-  if ([...password].length < MIN_PASSWORD_LENGTH) {
-    return { error: `Password must be at least ${MIN_PASSWORD_LENGTH} characters` };
-  }
-  if (Buffer.byteLength(password, 'utf8') > MAX_PASSWORD_BYTES) {
-    return { error: `Password must be at most ${MAX_PASSWORD_BYTES} bytes long` };
+  const passwordError = checkPassword(password);
+  if (passwordError) {
+    return { error: passwordError };
   }
 
   return { username: name, email: address, password };
 };
+
+// The message for a password that cannot be used, or null
+const checkPassword = (password) => {
+  if ([...password].length < MIN_PASSWORD_LENGTH) {
+    return `Password must be at least ${MIN_PASSWORD_LENGTH} characters`;
+  }
+  if (Buffer.byteLength(password, 'utf8') > MAX_PASSWORD_BYTES) {
+    return `Password must be at most ${MAX_PASSWORD_BYTES} bytes long`;
+  }
+  return null;
+};
+
+// The message for a new password that cannot be used, or null
+export const checkNewPassword = (password) =>
+  typeof password !== 'string' || !password ? 'New password is required' : checkPassword(password);
 
 // Creates the account from fields checkRegistration gave. Returns null when the name or the
 // address is taken, in any case of letters: "Keeper" cannot sit beside "keeper".
@@ -86,6 +99,8 @@ const unknownUserHash = bcrypt.hash('no such user', SALT_ROUNDS);
 
 // The session for this user name and password, or null if they do not match
 export const loginUser = async (username, password) => {
+  // Before the password is read: a password changed meanwhile ends this session too
+  const checkedAt = Date.now();
   const result = await db.query(
     'SELECT id, username, email, password_hash FROM users WHERE username = $1',
     [username]
@@ -100,13 +115,77 @@ export const loginUser = async (username, password) => {
   logger.info('User logged in:', username);
 
   return {
-    token: signUserToken({ userId: user.id, username: user.username }),
+    token: signUserToken({ userId: user.id, username: user.username, issuedAt: checkedAt }),
     user: {
       id: user.id,
       username: user.username,
       email: user.email
     }
   };
+};
+
+// Whether this is the account's password (false for an account that is gone)
+export const passwordMatches = async (userId, password) => {
+  const result = await db.query('SELECT password_hash FROM users WHERE id = $1', [userId]);
+  const user = result.rows[0];
+  if (typeof password !== 'string' || !password) return false;
+
+  const isValid = await bcrypt.compare(password, user ? user.password_hash : await unknownUserHash);
+  return Boolean(user) && isValid;
+};
+
+// Gives the account a new password. Every session it had ends (see session.service.js); the
+// returned token starts a new one.
+export const changePassword = async (userId, username, newPassword) => {
+  const passwordHash = await bcrypt.hash(newPassword, SALT_ROUNDS);
+  const changedAt = Date.now();
+  await db.query(
+    'UPDATE users SET password_hash = $1, tokens_valid_after = $2 WHERE id = $3',
+    [passwordHash, new Date(changedAt), userId]
+  );
+
+  logger.info('Password changed:', { userId });
+  // Issued at the change, so it counts
+  return signUserToken({ userId, username, issuedAt: changedAt });
+};
+
+// Deletes the account with everything that is its own: its worlds and rooms, its characters
+// in other rooms, its rolls. Returns what the pages still open there must hear about:
+// { hostedRoomIds, characters: [{ id, roomId }] } (its characters in other rooms).
+export const deleteAccount = async (userId) => {
+  const client = await db.getClient();
+
+  try {
+    await client.query('BEGIN');
+    // Rooms and characters made meanwhile wait for this lock, so none is missed below
+    const user = await client.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [userId]);
+    if (user.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return null;
+    }
+
+    const rooms = await client.query('SELECT id FROM rooms WHERE host_id = $1', [userId]);
+    const characters = await client.query(
+      `SELECT c.id, c.room_id FROM characters c JOIN rooms r ON r.id = c.room_id
+       WHERE c.user_id = $1 AND r.host_id <> $1`,
+      [userId]
+    );
+    // Its rooms, worlds, characters, participations and rolls go with it (ON DELETE CASCADE)
+    await client.query('DELETE FROM users WHERE id = $1', [userId]);
+
+    await client.query('COMMIT');
+    logger.info('Account deleted:', { userId });
+
+    return {
+      hostedRoomIds: rooms.rows.map((row) => row.id),
+      characters: characters.rows.map((row) => ({ id: row.id, roomId: row.room_id }))
+    };
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
 };
 
 export const getUserById = async (userId) => {

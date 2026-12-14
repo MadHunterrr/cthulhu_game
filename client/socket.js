@@ -14,6 +14,9 @@ class SocketClient {
     this.activeRoom = null;
     // Set once by main.js: { onConnectionLost, onConnectionRestored, onAuthError }
     this.lifecycleHandlers = {};
+    // While this page changes the account's password or deletes it: the server ends the
+    // account's connections, this page's one too, and this page goes on by itself
+    this.endingSession = false;
   }
 
   setLifecycleHandlers(handlers) {
@@ -64,6 +67,19 @@ class SocketClient {
       if (error.data?.code === TOKEN_INVALID) {
         this.lifecycleHandlers.onAuthError?.();
       }
+    });
+
+    // The token ended while connected: a guest's when the room's key changed or the character
+    // moved to another device (on joining the room)...
+    socket.on('error', (data) => {
+      if (this.socket !== socket) return;
+      if (data?.code === TOKEN_INVALID) this.lifecycleHandlers.onAuthError?.();
+    });
+
+    // ...a user's when the password changed or the account was deleted elsewhere
+    socket.on('session:ended', () => {
+      if (this.socket !== socket || this.endingSession) return;
+      this.lifecycleHandlers.onAuthError?.();
     });
   }
 
@@ -304,6 +320,19 @@ class SocketClient {
   onRoomDeleted(callback) {
     if (!this.socket) return;
     this.socket.on('room:deleted', callback);
+  }
+
+  // This page is out of the room: { roomId, reason }, reason 'keyChanged' (the host gave the
+  // room a new key) or 'characterTaken' (the guest's character went to another device)
+  onRoomRemoved(callback) {
+    if (!this.socket) return;
+    this.socket.on('room:removed', callback);
+  }
+
+  // Host: the room's new key, { roomId, roomKey } (changed on this page or another)
+  onRoomKeyChanged(callback) {
+    if (!this.socket) return;
+    this.socket.on('room:keyChanged', callback);
   }
 
   onCharacterCreated(callback) {

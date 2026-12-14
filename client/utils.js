@@ -59,15 +59,21 @@ export function cssImageUrl(value) {
   return url ? `url("${url}")` : '';
 }
 
+// What a JWT says, or null if it cannot be read. Only the server can tell whether it is
+// genuine and still counts.
+export function tokenPayload(token) {
+  try {
+    const payload = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+    return JSON.parse(atob(payload));
+  } catch {
+    return null;
+  }
+}
+
 // True if a JWT's exp has passed. The server still checks the token;
 // this only spares the user a screen that would fail on its first request.
 // A token we cannot read is left for the server to judge.
 export function isTokenExpired(token) {
-  try {
-    const payload = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
-    const { exp } = JSON.parse(atob(payload));
-    return typeof exp === 'number' && exp * 1000 <= Date.now();
-  } catch {
-    return false;
-  }
+  const exp = tokenPayload(token)?.exp;
+  return typeof exp === 'number' && exp * 1000 <= Date.now();
 }

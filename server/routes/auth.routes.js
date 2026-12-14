@@ -1,5 +1,9 @@
 import express from 'express';
 import * as authService from '../services/auth.service.js';
+import * as imageService from '../services/image.service.js';
+import { authenticateToken } from '../middleware/auth.middleware.js';
+import { getIO, closeRoomSafe, endUserConnectionsSafe } from '../socket/index.js';
+import { roomChannel } from '../socket/broadcast.js';
 import { HTTP_STATUS } from '../utils/constants.js';
 import { logger } from '../utils/logger.js';
 import {
@@ -93,6 +97,97 @@ router.post('/login', async (req, res) => {
     giveBackAttempt(attempt);
     logger.error('Login error:', error);
     res.status(HTTP_STATUS.INTERNAL_SERVER_ERROR).json({ error: 'Login failed' });
+  }
+});
+
+// Checks the account's password before it changes or the account goes. Wrong passwords count
+// as at login: a session someone else took must not guess its way further. Returns true, or
+// answers (403, 429) and returns false.
+const checkAccountPassword = async (req, res, password) => {
+  const address = requestAddress(req);
+  const attempt = [
+    [limits.loginAccount, `${address}|${req.user.username.toLowerCase()}`],
+    [limits.loginAddress, address]
+  ];
+  const allowed = takeAttempt(attempt);
+  if (!allowed.allowed) {
+    logger.warn('Password attempts limit reached:', { address, userId: req.user.id });
+    sendTooManyAttempts(res, allowed.retryAfter);
+    return false;
+  }
+
+  let matches;
+  try {
+    matches = await authService.passwordMatches(req.user.id, password);
+  } catch (error) {
+    giveBackAttempt(attempt);
+    throw error;
+  }
+
+  if (!matches) {
+    res.status(HTTP_STATUS.FORBIDDEN).json({ error: 'Wrong password', code: 'WRONG_PASSWORD' });
+    return false;
+  }
+
+  limits.loginAccount.reset(attempt[0][1]);
+  limits.loginAddress.giveBack(address);
+  return true;
+};
+
+// Change the password: { currentPassword, newPassword }. Every session of the account ends,
+// on other devices too; this page gets a new token.
+router.put('/password', authenticateToken, async (req, res) => {
+  const { currentPassword, newPassword } = req.body ?? {};
+
+  const newPasswordError = authService.checkNewPassword(newPassword);
+  if (newPasswordError) {
+    return res.status(HTTP_STATUS.BAD_REQUEST).json({ error: newPasswordError });
+  }
+
+  try {
+    if (!(await checkAccountPassword(req, res, currentPassword))) return;
+
+    const token = await authService.changePassword(req.user.id, req.user.username, newPassword);
+    await endUserConnectionsSafe(req.user.id);
+
+    res.json({ message: 'Password changed', token });
+  } catch (error) {
+    logger.error('Change password error:', error);
+    res.status(HTTP_STATUS.INTERNAL_SERVER_ERROR).json({ error: 'Failed to change the password' });
+  }
+});
+
+// Delete the account: { password }. Its rooms and worlds go with it, and so do its characters
+// in other rooms; whoever is in those rooms is told.
+router.delete('/account', authenticateToken, async (req, res) => {
+  try {
+    if (!(await checkAccountPassword(req, res, req.body?.password))) return;
+
+    const deleted = await authService.deleteAccount(req.user.id);
+    if (!deleted) {
+      return res.status(HTTP_STATUS.NOT_FOUND).json({ error: 'Account not found' });
+    }
+
+    await endUserConnectionsSafe(req.user.id);
+
+    for (const roomId of deleted.hostedRoomIds) {
+      await closeRoomSafe(roomId);
+      await imageService.removeRoomImagesSafe(roomId);
+    }
+
+    for (const character of deleted.characters) {
+      try {
+        getIO().to(roomChannel(character.roomId)).emit('character:deleted', { characterId: character.id });
+      } catch (error) {
+        logger.error('Failed to broadcast character deletion:', error);
+      }
+      imageService.pruneRoomPortraitsSafe(character.roomId);
+    }
+
+    res.json({ message: 'Account deleted' });
+  } catch (error) {
+    logger.error('Delete account error:', error);
+    res.status(HTTP_STATUS.INTERNAL_SERVER_ERROR).json({ error: 'Failed to delete the account' });
   }
 });
 

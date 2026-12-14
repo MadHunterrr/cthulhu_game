@@ -21,6 +21,14 @@ export const SOCKET_EVENTS = {
   ROOM_STATE: 'room:state',
   // Server → everyone in a room its host deleted (or deleted with its world)
   ROOM_DELETED: 'room:deleted',
+  // Server → one page that is out of a room it was in: { roomId, reason }, reason 'keyChanged'
+  // (the host gave the room a new key) or 'characterTaken' (the guest's character was taken
+  // back on another device)
+  ROOM_REMOVED: 'room:removed',
+  // Server → the host's pages in the room: { roomId, roomKey }, the room's new key
+  ROOM_KEY_CHANGED: 'room:keyChanged',
+  // Server → the pages of an account whose sessions ended (password changed, account deleted)
+  SESSION_ENDED: 'session:ended',
 
   // Scene management
   SCENE_CHANGE: 'scene:change',

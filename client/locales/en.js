@@ -38,6 +38,29 @@ export const en = {
   main: {
     logoutButton: "Logout"
   },
+
+  // Account (on the rooms page)
+  account: {
+    title: "Account",
+    changePasswordTitle: "Change password",
+    currentPasswordPlaceholder: "Current password",
+    newPasswordPlaceholder: "New password",
+    repeatPasswordPlaceholder: "New password again",
+    changePasswordButton: "Change password",
+    changePasswordNote: "You stay signed in here; your other devices are signed out.",
+    deleteTitle: "Delete account",
+    deleteNote: "Your worlds and rooms are deleted with it, and so are your characters in other Keepers' rooms. This cannot be undone.",
+    passwordPlaceholder: "Password",
+    deleteButton: "Delete account",
+    deleteConfirm: "Delete your account with all your worlds, rooms and characters? This cannot be undone.",
+    fillPasswords: "Enter the current password and the new one",
+    passwordsDiffer: "The new passwords do not match",
+    passwordChanged: "Password changed. Other devices are signed out.",
+    failedToChangePassword: "Failed to change the password",
+    enterPassword: "Enter your password",
+    deleted: "Account deleted",
+    failedToDelete: "Failed to delete the account"
+  },
   
   // Room Selection
   rooms: {
@@ -76,6 +99,8 @@ export const en = {
     deleteRoomButton: "Delete Room",
     shareKey: "Share this key:",
     copyKeyTitle: "Copy room key",
+    newKeyButton: "New key",
+    newKeyTitle: "Give the room a new key: whoever came in with the old one is out",
     sceneTitle: "Scene",
     participantsTitle: "Participants",
     diceRollerTitle: "Dice Roller",
@@ -155,6 +180,8 @@ export const en = {
     remoteChangeNotice: "Someone else just changed this sheet. Your unsaved edits are still here. When you save, they are added to the other changes; where you both changed the same field, your value stays.",
     discardMyChanges: "Discard my edits",
     deleteCharacter: "Delete Character",
+    releaseCharacter: "To another device",
+    releaseCharacterTitle: "For an hour, the player can open this character on another device, with the room key and the same nickname",
     characterSaved: "Character saved successfully",
     addSkill: "Add",
     addWeapon: "Add Weapon",
@@ -236,7 +263,7 @@ export const en = {
   // Messages
   messages: {
     enterNickname: "Please enter your nickname",
-    nicknameTaken: "This nickname is already taken in this room. Choose another one, or rejoin from the browser you used before.",
+    nicknameTaken: "This nickname is already taken in this room. Choose another one, or rejoin from the browser you used before. On another device, ask the Keeper to move your character there.",
     failedToSaveCharacter: "Failed to save character",
     sessionExpired: "Your session has expired. Please sign in again.",
     connectionLost: "Connection to the server lost. Reconnecting…",
@@ -274,6 +301,11 @@ export const en = {
     deleteRoomConfirm: "Are you sure you want to delete this room? This action cannot be undone and all resources will be permanently deleted.",
     roomDeleted: "Room deleted successfully",
     roomDeletedByHost: "The Keeper deleted this room",
+    confirmNewRoomKey: "Give the room a new key? Everyone who is in the room with the current key will be out. Players come back to their characters with the new key and the same nickname, from the same browser.",
+    roomKeyChanged: "The room's new key: {key}",
+    failedToChangeRoomKey: "Failed to change the room key",
+    removedByNewKey: "The Keeper changed the room's key. Ask them for the new one to come back.",
+    characterTakenElsewhere: "Your character was opened on another device",
     failedToDeleteRoom: "Failed to delete room",
     nameChanged: "changed their name to",
     enterDisplayName: "Please enter a display name",
@@ -283,6 +315,9 @@ export const en = {
     failedToCreateNPC: "Failed to create NPC",
     confirmDeleteCharacter: "Are you sure you want to delete {name}? This action cannot be undone.",
     failedToDeleteCharacter: "Failed to delete character",
+    confirmReleaseCharacter: "Let the player open {name} on another device? For an hour, whoever enters the room with this nickname gets the character, and the device that has it now is out.",
+    characterReleased: "Until {time}, the player can open {name} on another device: the room key and the same nickname.",
+    failedToReleaseCharacter: "Failed to move the character to another device",
     cannotRemoveLastSkill: "Cannot remove the last skill in this category",
     cannotRemoveLastWeapon: "Cannot remove the last weapon",
     enterSceneName: "Enter scene name (e.g., \"City\", \"Mansion\"):",

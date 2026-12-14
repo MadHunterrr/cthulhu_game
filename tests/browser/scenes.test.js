@@ -61,11 +61,13 @@ const tabNames = (page, container) => page.$$eval(`${container} .tab-btn:not(.ad
 const activeTab = (page, container) => page.$eval(`${container} .tab-btn.active .tab-name`, el => el.textContent).catch(() => null);
 const diceValues = (page) => page.$$eval('#dice-buttons .dice-btn', els => els.map(e => Number(e.dataset.diceValue)).sort((a, b) => a - b));
 const events = (page, name) => page.evaluate(n => window.__events.filter(e => e.event === n), name);
-const waitTabs = (page, container, predicate, timeout = 5000) =>
-  page.waitForFunction(
-    (c, p) => new Function('names', `return (${p})(names)`)([...document.querySelectorAll(`${c} .tab-btn:not(.add-btn) .tab-name`)].map(e => e.textContent)),
-    { timeout }, container, predicate.toString()
-  ).then(() => true, () => false);
+// The predicate runs here, not in the page: the page's content policy forbids turning text into code
+const waitTabs = async (page, container, predicate, timeout = 5000) => {
+  for (const end = Date.now() + timeout; Date.now() < end; await sleep(100)) {
+    if (predicate(await tabNames(page, container))) return true;
+  }
+  return false;
+};
 
 async function clickInTab(page, container, name, sel = '.tab-name') {
   await page.evaluate((c, n, s) => {

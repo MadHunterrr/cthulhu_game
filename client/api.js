@@ -70,6 +70,21 @@ class API {
     });
   }
 
+  // Account. A new password ends every session of the account; this page gets a new token.
+  async changePassword(currentPassword, newPassword) {
+    return this.request('/auth/password', {
+      method: 'PUT',
+      body: JSON.stringify({ currentPassword, newPassword })
+    });
+  }
+
+  async deleteAccount(password) {
+    return this.request('/auth/account', {
+      method: 'DELETE',
+      body: JSON.stringify({ password })
+    });
+  }
+
   // Worlds
   async createWorld(name) {
     return this.request('/worlds', {
@@ -132,11 +147,12 @@ class API {
     });
   }
 
-  // Join as a guest. guestToken (if any) reclaims the guest's earlier character.
-  async joinAsGuest(roomKey, nickname, guestToken = null) {
+  // Join as a guest. guestTokens: the tokens this browser keeps for the nickname, which
+  // prove the guest's earlier character is theirs (from any key the room had).
+  async joinAsGuest(roomKey, nickname, guestTokens = []) {
     return this.request(`/rooms/key/${encodeURIComponent(roomKey)}/guest`, {
       method: 'POST',
-      body: JSON.stringify({ nickname, guestToken })
+      body: JSON.stringify({ nickname, guestTokens })
     });
   }
 
@@ -146,10 +162,11 @@ class API {
     });
   }
 
-  async updateRoomScene(roomId, sceneData) {
-    return this.request(`/rooms/${roomId}/scene`, {
-      method: 'PUT',
-      body: JSON.stringify({ sceneData })
+  // A new key for the room (host only): whoever came in with the old one is out.
+  // Returns { roomKey }.
+  async changeRoomKey(roomId) {
+    return this.request(`/rooms/${roomId}/key`, {
+      method: 'POST'
     });
   }
 
@@ -218,6 +235,14 @@ class API {
     return this.request(`/rooms/${roomId}/characters/${characterId}`, {
       method: 'PUT',
       body: JSON.stringify({ changes })
+    });
+  }
+
+  // Lets a guest take their character back on another device for an hour (host only).
+  // Returns { reclaimUntil }.
+  async releaseCharacter(roomId, characterId) {
+    return this.request(`/rooms/${roomId}/characters/${characterId}/release`, {
+      method: 'POST'
     });
   }
 

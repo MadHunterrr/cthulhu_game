@@ -91,6 +91,25 @@
         <div class="room-key-info">
           <p data-i18n="rooms.joinByKeyInfo"><strong>Join by key:</strong> Enter nickname and room key on the home page</p>
         </div>
+
+        <!-- Account: no password reset (the server sends no mail), so these need the password -->
+        <details id="account-panel" class="account-panel">
+          <summary data-i18n="account.title">Account</summary>
+          <div class="account-form">
+            <h3 data-i18n="account.changePasswordTitle">Change password</h3>
+            <input type="password" id="current-password" autocomplete="current-password" data-i18n-placeholder="account.currentPasswordPlaceholder" placeholder="Current password" />
+            <input type="password" id="new-password" autocomplete="new-password" data-i18n-placeholder="account.newPasswordPlaceholder" placeholder="New password" />
+            <input type="password" id="new-password-repeat" autocomplete="new-password" data-i18n-placeholder="account.repeatPasswordPlaceholder" placeholder="New password again" />
+            <button id="change-password-btn" data-i18n="account.changePasswordButton">Change password</button>
+            <p class="account-note" data-i18n="account.changePasswordNote">You stay signed in here; your other devices are signed out.</p>
+          </div>
+          <div class="account-form account-danger">
+            <h3 data-i18n="account.deleteTitle">Delete account</h3>
+            <p class="account-note" data-i18n="account.deleteNote">Your worlds and rooms are deleted with it.</p>
+            <input type="password" id="delete-account-password" autocomplete="current-password" data-i18n-placeholder="account.passwordPlaceholder" placeholder="Password" />
+            <button id="delete-account-btn" class="danger-btn" data-i18n="account.deleteButton">Delete account</button>
+          </div>
+        </details>
       </div>
 
       <!-- Room View -->
@@ -102,6 +121,7 @@
               <span data-i18n="room.shareKey">Share this key: </span>
               <code id="room-key-value">LOADING...</code>
               <button id="copy-room-key-btn" class="icon-btn" data-i18n-title="room.copyKeyTitle" title="Copy room key">📋</button>
+              <button id="new-room-key-btn" class="btn-small hidden" data-i18n="room.newKeyButton" data-i18n-title="room.newKeyTitle" title="Give the room a new key">New key</button>
             </div>
             <div class="display-name-control hidden" id="display-name-control">
               <label data-i18n="room.yourDisplayName">Your display name:</label>

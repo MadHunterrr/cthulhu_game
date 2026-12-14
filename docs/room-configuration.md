@@ -37,6 +37,10 @@ CREATE TABLE rooms (
   name VARCHAR(100) NOT NULL,
   host_id INTEGER NOT NULL,
   unique_key VARCHAR(12) UNIQUE NOT NULL,
+  -- The name the host took in the room (NULL: their account's name)
+  host_display_name VARCHAR(30),
+  -- When the key last changed: guests' tokens from before then no longer count
+  key_changed_at TIMESTAMPTZ,
   config JSONB DEFAULT '{
     "background": "",
     "dices": [3, 6, 8, 10, 20, 100],

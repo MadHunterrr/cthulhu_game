@@ -94,6 +94,21 @@ lose the connection and wait for the server to come back.
 Players on other computers open `http://<this computer's address>:3000`.
 The page loads nothing from other sites, so a game on a local network works without internet access.
 
+## Rooms, guests and accounts
+
+- **The room key** opens the room: the Keeper shares it, and players enter it with a nickname on the
+  start page, without an account. A guest's character belongs to the browser it was made in, which
+  keeps its proof (a token). The Keeper may take another name in the room; it stays with the room.
+- **New key** (beside the key in the room) gives the room a new one: whoever came in with the old key
+  is out, guests and players with accounts alike. They come back with the new key to their own
+  characters, guests from the same browser and with the same nickname.
+- **Another device**: when a guest wants to play from a new phone or computer, the Keeper opens the
+  guest's card and presses "To another device". For an hour, whoever enters the room with that
+  nickname gets the character; the browser that had it is then out.
+- **Account** (under the rooms) changes the password, which signs the account out on every other
+  device, or deletes the account with its worlds, rooms and characters. A forgotten password cannot
+  be reset: the server sends no mail.
+
 ## Tests
 
 ```bash

@@ -364,6 +364,53 @@ header h1 {
   color: #888;
 }
 
+/* Account: password change and deletion, folded away under the rooms */
+.account-panel {
+  margin-top: 30px;
+  padding: 15px;
+  background: #1a1a1a;
+  border-radius: 4px;
+  color: #ccc;
+}
+
+.account-panel summary {
+  cursor: pointer;
+  font-weight: bold;
+}
+
+.account-form {
+  margin-top: 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 360px;
+}
+
+.account-form h3 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.account-form input {
+  padding: 8px 10px;
+  background: #0f0f0f;
+  color: white;
+  border: 1px solid #444;
+  border-radius: 4px;
+  font-size: 14px;
+}
+
+.account-note {
+  margin: 0;
+  color: #888;
+  font-size: 13px;
+}
+
+.account-danger {
+  padding-top: 15px;
+  border-top: 1px solid #333;
+}
+
 /* World Section */
 .world-controls {
   display: flex;
@@ -506,6 +553,7 @@ header h1 {
 .room-key-display {
   margin-top: 10px;
   display: flex;
+  flex-wrap: wrap; /* on a phone the host's "New key" goes to the next line */
   align-items: center;
   gap: 10px;
   color: #888;

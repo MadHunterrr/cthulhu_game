@@ -30,6 +30,16 @@ const generateRoomKey = () => {
   return key;
 };
 
+// A key no room has. Another room may still take it before this one is saved: the
+// column's unique constraint refuses that save.
+const unusedRoomKey = async (client) => {
+  for (;;) {
+    const key = generateRoomKey();
+    const taken = await client.query('SELECT 1 FROM rooms WHERE unique_key = $1', [key]);
+    if (taken.rows.length === 0) return key;
+  }
+};
+
 const MAX_FIRST_SCENE_NAME_LENGTH = 100;
 
 // A name the host's page gives the first scene, in its own language, or the default
@@ -84,28 +94,13 @@ export const createRoom = async (name, hostId, worldId = null, firstSceneNames =
   try {
     await client.query('BEGIN');
 
-    // Generate unique key
-    let uniqueKey = generateRoomKey();
-    let keyExists = true;
-    
-    // Ensure uniqueness
-    while (keyExists) {
-      const checkResult = await client.query(
-        'SELECT id FROM rooms WHERE unique_key = $1',
-        [uniqueKey]
-      );
-      if (checkResult.rows.length === 0) {
-        keyExists = false;
-      } else {
-        uniqueKey = generateRoomKey();
-      }
-    }
+    const uniqueKey = await unusedRoomKey(client);
 
     // Create room: the column's default config, with the first scene (unless that default
     // already has scenes)
     const roomResult = await client.query(
-      'INSERT INTO rooms (name, host_id, unique_key, scene_data, world_id) VALUES ($1, $2, $3, $4, $5) RETURNING *',
-      [name, hostId, uniqueKey, {}, worldId]
+      'INSERT INTO rooms (name, host_id, unique_key, world_id) VALUES ($1, $2, $3, $4) RETURNING *',
+      [name, hostId, uniqueKey, worldId]
     );
     const withScenes = await client.query(
       `${GIVE_FIRST_SCENES} AND id = $2 RETURNING *`,
@@ -221,11 +216,14 @@ export const getRoomParticipants = async (roomId) => {
 };
 
 export const getRoomParticipantsWithAnonymous = async (roomId, activeSockets = []) => {
-  // Get database participants (authenticated users)
+  // Get database participants (authenticated users). The host goes by the name they took
+  // in the room, if any (see setHostDisplayName).
   const result = await db.query(
-    `SELECT u.id, u.username, rp.role, rp.joined_at
+    `SELECT u.id, CASE WHEN u.id = r.host_id THEN coalesce(r.host_display_name, u.username) ELSE u.username END AS username,
+       rp.role, rp.joined_at
      FROM room_participants rp
      JOIN users u ON rp.user_id = u.id
+     JOIN rooms r ON r.id = rp.room_id
      WHERE rp.room_id = $1
      ORDER BY rp.joined_at ASC`,
     [roomId]
@@ -281,18 +279,50 @@ export const isUserHost = async (roomId, userId) => {
   return result.rows.length > 0;
 };
 
-export const updateRoomScene = async (roomId, sceneData) => {
-  const result = await db.query(
-    'UPDATE rooms SET scene_data = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2 RETURNING *',
-    [sceneData, roomId]
-  );
+// The name the host goes by in this room: it stays when the host's page reloads or the host
+// comes back later. null: the account's name.
+export const setHostDisplayName = async (roomId, name) => {
+  await db.query('UPDATE rooms SET host_display_name = $1 WHERE id = $2', [name, roomId]);
+};
 
-  if (result.rows.length === 0) {
-    throw new Error('Room not found');
+// The host's name in the room: the one taken there, or the account's
+export const hostNameIn = (room, accountName) => room.host_display_name || accountName;
+
+// Gives the room a new key. Everyone who came in with the old one is out: players are no
+// longer participants, and guests' tokens issued before now no longer count (see
+// session.service.js). Their characters stay; they come back with the new key.
+// Returns the room as saved, or null if there is no such room.
+export const changeRoomKey = async (roomId) => {
+  const client = await db.getClient();
+
+  try {
+    await client.query('BEGIN');
+    // Keys are taken one at a time, so that two changes never pick the same unused key
+    await client.query('SELECT 1 FROM rooms WHERE id = $1 FOR UPDATE', [roomId]);
+
+    const room = await client.query(
+      'UPDATE rooms SET unique_key = $1, key_changed_at = $2 WHERE id = $3 RETURNING *',
+      [await unusedRoomKey(client), new Date(), roomId]
+    );
+    if (room.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return null;
+    }
+
+    await client.query(
+      'DELETE FROM room_participants WHERE room_id = $1 AND user_id <> $2',
+      [roomId, room.rows[0].host_id]
+    );
+
+    await client.query('COMMIT');
+    logger.info('Room key changed:', { roomId });
+    return room.rows[0];
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    client.release();
   }
-
-  logger.info('Room scene updated:', { roomId });
-  return result.rows[0];
 };
 
 export const getRoomConfig = async (roomId) => {
@@ -505,6 +535,45 @@ export const createAnonymousCharacter = async (roomId, displayName) => {
 
   logger.info('Anonymous character created:', { roomId, displayName, characterId: result.rows[0].id });
   return result.rows[0];
+};
+
+// For how long the host lets a guest's character be taken back by its nickname alone
+export const RECLAIM_WINDOW_MS = 60 * 60 * 1000;
+
+// The host lets the guest who plays this character take it back on another device, with
+// the room's key and the nickname, for a while (RECLAIM_WINDOW_MS). Guests' characters only.
+// Returns the character, or null.
+export const releaseGuestCharacter = async (characterId, roomId) => {
+  const result = await db.query(
+    `UPDATE characters SET reclaim_until = $1
+     WHERE id = $2 AND room_id = $3 AND user_id IS NULL AND character_type = 'player'
+     RETURNING *`,
+    [new Date(Date.now() + RECLAIM_WINDOW_MS), characterId, roomId]
+  );
+  return result.rows[0] || null;
+};
+
+// The guest's character with this nickname, if the host let it be taken back and the time
+// has not run out at `now` (a Date). It moves to the device asking: tokens issued before
+// `now` no longer count for it, so the old device is out. Null if there is none.
+export const takeReleasedCharacter = async (roomId, nickname, now = new Date()) => {
+  const result = await db.query(
+    `UPDATE characters SET guest_since = $3, reclaim_until = NULL
+     WHERE id = (
+       SELECT id FROM characters
+       WHERE room_id = $1 AND user_id IS NULL AND reclaim_until > $3
+         AND character_data->'investigatorInfo'->>'name' = $2
+       ORDER BY created_at ASC
+       LIMIT 1
+     ) AND reclaim_until > $3
+     RETURNING *`,
+    [roomId, nickname, now]
+  );
+
+  if (result.rows[0]) {
+    logger.info('Guest character taken back on another device:', { roomId, characterId: result.rows[0].id });
+  }
+  return result.rows[0] || null;
 };
 
 // Returns the character only if it belongs to the given room

@@ -4,6 +4,7 @@ import { verifyToken, isGuestPayload, TOKEN_INVALID } from '../utils/tokens.js';
 import { SOCKET_EVENTS } from '../utils/constants.js';
 import * as socketHandlers from './handlers.js';
 import { createEventBudget } from '../utils/rateLimit.js';
+import { tokenStands } from '../services/session.service.js';
 
 let ioInstance = null;
 
@@ -34,15 +35,32 @@ export const getIO = () => {
   return ioInstance;
 };
 
-// Everyone in a deleted room is told and taken out (see handlers.closeRoom). The room is
-// already gone: a failure here is logged, not passed on.
-export const closeRoomSafe = async (roomId) => {
+// Telling connected pages what already happened in the database. A failure here is logged,
+// not passed on: the change itself is made.
+const tellSafe = async (label, details, tell) => {
   try {
-    await socketHandlers.closeRoom(getIO(), roomId);
+    await tell(getIO());
   } catch (error) {
-    logger.error('Failed to close a deleted room:', { roomId, error });
+    logger.error(label, { ...details, error });
   }
 };
+
+// Everyone in a deleted room is told and taken out (see handlers.closeRoom)
+export const closeRoomSafe = (roomId) =>
+  tellSafe('Failed to close a deleted room:', { roomId }, (io) => socketHandlers.closeRoom(io, roomId));
+
+// The room has a new key: see handlers.removeOldKeyHolders
+export const removeOldKeyHoldersSafe = (room) =>
+  tellSafe('Failed to remove old key holders:', { roomId: room.id }, (io) => socketHandlers.removeOldKeyHolders(io, room));
+
+// A guest's character was taken back on another device: see handlers.removeCharacterHolders
+export const removeCharacterHoldersSafe = (roomId, characterId) =>
+  tellSafe('Failed to remove a character\'s old device:', { roomId, characterId },
+    (io) => socketHandlers.removeCharacterHolders(io, roomId, characterId));
+
+// The account's sessions ended: see handlers.endUserConnections
+export const endUserConnectionsSafe = (userId) =>
+  tellSafe('Failed to end an account\'s connections:', { userId }, (io) => socketHandlers.endUserConnections(io, userId));
 
 export const initializeSocket = (httpServer) => {
   const io = new Server(httpServer, {
@@ -53,37 +71,54 @@ export const initializeSocket = (httpServer) => {
   });
 
   // Socket authentication: a registered user's token or a room guest's token
-  io.use((socket, next) => {
+  io.use(async (socket, next) => {
     const token = socket.handshake.auth?.token;
 
     if (!token) {
       return next(tokenError('Authentication token is required'));
     }
 
+    let decoded;
     try {
-      const decoded = verifyToken(token);
-
-      if (isGuestPayload(decoded)) {
-        // Guest: bound to one room and one character
-        socket.userId = null;
-        socket.username = decoded.nickname;
-        socket.isAuthenticated = false;
-        socket.isGuest = true;
-        socket.guestRoomId = decoded.roomId;
-        socket.characterId = decoded.characterId;
-        socket.sessionId = `guest_${decoded.characterId}`;
-      } else {
-        socket.userId = decoded.userId;
-        socket.username = decoded.username;
-        socket.isAuthenticated = true;
-        socket.isGuest = false;
-      }
-
-      next();
+      decoded = verifyToken(token);
     } catch (error) {
       logger.warn('Socket authentication failed:', error.message);
-      next(tokenError('Invalid token'));
+      return next(tokenError('Invalid token'));
     }
+
+    // Signed, but ended since (see session.service.js)
+    try {
+      if (!(await tokenStands(decoded))) {
+        logger.warn('Socket token no longer valid');
+        return next(tokenError('Invalid token'));
+      }
+    } catch (error) {
+      logger.error('Socket authentication error:', error);
+      return next(new Error('Authentication failed'));
+    }
+
+    // Checked again when a guest joins: the token may end while the connection lasts
+    socket.tokenPayload = decoded;
+
+    if (isGuestPayload(decoded)) {
+      // Guest: bound to one room and one character
+      socket.userId = null;
+      socket.username = decoded.nickname;
+      socket.isAuthenticated = false;
+      socket.isGuest = true;
+      socket.guestRoomId = decoded.roomId;
+      socket.characterId = decoded.characterId;
+      socket.sessionId = `guest_${decoded.characterId}`;
+    } else {
+      socket.userId = decoded.userId;
+      // The account's name; in a room the host may go by another (see handleJoinRoom)
+      socket.accountName = decoded.username;
+      socket.username = decoded.username;
+      socket.isAuthenticated = true;
+      socket.isGuest = false;
+    }
+
+    next();
   });
 
   io.on(SOCKET_EVENTS.CONNECTION, (socket) => {

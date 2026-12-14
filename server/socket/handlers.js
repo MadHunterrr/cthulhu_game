@@ -6,15 +6,14 @@ import { filterRoomForViewer, filterScenesForPlayer } from '../services/visibili
 import { emitPerViewer, roomChannel } from './broadcast.js';
 import { roomImageName } from '../services/image.service.js';
 import { limits, socketAddress, tooManyAttemptsMessage, TOO_MANY_ATTEMPTS } from '../utils/rateLimit.js';
+import { tokenStands } from '../services/session.service.js';
+import { TOKEN_INVALID } from '../utils/tokens.js';
 
 // Same fallback the client uses when a room has no dice configured
 const DEFAULT_DICE = [100, 20, 10, 8, 6, 4];
 const MAX_DISPLAY_NAME_LENGTH = 30;
 const MAX_ID_LENGTH = 100;
 const MAX_TOKEN_NAME_LENGTH = 200;
-
-// Track active connections per room for reconnection logic
-const activeRooms = new Map(); // roomId -> Set of socketIds
 
 const parseRoomId = (value) => {
   const id = Number(value);
@@ -39,22 +38,6 @@ const isSocketHost = async (socket, roomId) => {
   if (!socket.isAuthenticated) return false;
   const room = await roomService.getRoomById(roomId);
   return Boolean(room && room.host_id === socket.userId);
-};
-
-const trackSocket = (roomId, socketId) => {
-  if (!activeRooms.has(roomId)) {
-    activeRooms.set(roomId, new Set());
-  }
-  activeRooms.get(roomId).add(socketId);
-};
-
-const untrackSocket = (roomId, socketId) => {
-  if (activeRooms.has(roomId)) {
-    activeRooms.get(roomId).delete(socketId);
-    if (activeRooms.get(roomId).size === 0) {
-      activeRooms.delete(roomId);
-    }
-  }
 };
 
 const getRoomParticipants = async (io, roomId) => {
@@ -88,7 +71,6 @@ const broadcastParticipants = async (io, roomId) => {
 
 const leaveRoom = async (socket, io, roomId) => {
   socket.leave(roomChannel(roomId));
-  untrackSocket(roomId, socket.id);
 
   if (socket.currentRoom === roomId) {
     socket.currentRoom = null;
@@ -140,6 +122,13 @@ export const handleJoinRoom = async (socket, io, data = {}) => {
       }
 
       if (socket.isGuest) {
+        // The guest's token may have ended since this connection began: the room's key
+        // changed, or the character was taken back on another device
+        if (!(await tokenStands(socket.tokenPayload))) {
+          emitError(socket, 'Invalid or expired token', { code: TOKEN_INVALID });
+          return;
+        }
+
         // A guest token is for one room, so the key is compared with that room's only: the
         // answer tells nothing about other rooms' keys and needs no attempt limit. A guest
         // sends it on every reconnect, and must not be shut out by others' wrong keys.
@@ -189,9 +178,14 @@ export const handleJoinRoom = async (socket, io, data = {}) => {
       await leaveRoom(socket, io, socket.currentRoom);
     }
 
+    const isHost = socket.isAuthenticated && room.host_id === socket.userId;
+    // The host goes by the name they took in this room, if any (see handleUpdateDisplayName)
+    if (socket.isAuthenticated) {
+      socket.username = isHost ? roomService.hostNameIn(room, socket.accountName) : socket.accountName;
+    }
+
     socket.join(roomChannel(room.id));
     socket.currentRoom = room.id;
-    trackSocket(room.id, socket.id);
 
     logger.info('User joined room via socket:', {
       userId: socket.userId,
@@ -201,7 +195,6 @@ export const handleJoinRoom = async (socket, io, data = {}) => {
       isAuthenticated: socket.isAuthenticated
     });
 
-    const isHost = socket.isAuthenticated && room.host_id === socket.userId;
     const roomView = filterRoomForViewer(room, isHost);
     const participants = await getRoomParticipants(io, room.id);
     // The latest rolls, so that the dice results do not start empty. Without them the room still opens.
@@ -411,6 +404,12 @@ export const handleUpdateDisplayName = async (socket, io, data = {}) => {
     }
 
     const oldName = socket.username;
+    // Kept with the room: the name stays after a reload, and while the host is away
+    await roomService.setHostDisplayName(roomId, newName === socket.accountName ? null : newName);
+    // All of the host's pages in this room go by it
+    for (const roomSocket of await io.in(roomChannel(roomId)).fetchSockets()) {
+      if (roomSocket.isAuthenticated && roomSocket.userId === socket.userId) roomSocket.username = newName;
+    }
     socket.username = newName;
 
     logger.info('User updated display name:', {
@@ -532,7 +531,6 @@ export const handleDisconnect = async (socket, io) => {
   try {
     if (socket.currentRoom) {
       const roomId = socket.currentRoom;
-      untrackSocket(roomId, socket.id);
 
       // Get updated participant list after disconnect
       const participants = await getRoomParticipants(io, roomId);
@@ -559,7 +557,59 @@ export const closeRoom = async (io, roomId) => {
     if (roomSocket.currentRoom === roomId) roomSocket.currentRoom = null;
   }
   io.in(channel).socketsLeave(channel);
-  activeRooms.delete(roomId);
+};
+
+// Sends one socket out of a room it may no longer be in. reason (for the page): 'keyChanged'
+// or 'characterTaken'. A guest's token no longer counts, so a guest's connection ends; a
+// player's stays, outside the room.
+const removeFromRoom = (roomSocket, roomId, reason) => {
+  roomSocket.emit(SOCKET_EVENTS.ROOM_REMOVED, { roomId, reason });
+  if (roomSocket.currentRoom === roomId) roomSocket.currentRoom = null;
+  roomSocket.leave(roomChannel(roomId));
+  if (roomSocket.isGuest) roomSocket.disconnect(true);
+};
+
+// The room has a new key (room.unique_key): whoever came in with the old one is out, and the
+// host's pages get the new one
+export const removeOldKeyHolders = async (io, room) => {
+  const channel = roomChannel(room.id);
+
+  for (const roomSocket of await io.fetchSockets()) {
+    const isHost = roomSocket.isAuthenticated && roomSocket.userId === room.host_id;
+    if (isHost) {
+      if (roomSocket.rooms.has(channel)) {
+        roomSocket.emit(SOCKET_EVENTS.ROOM_KEY_CHANGED, { roomId: room.id, roomKey: room.unique_key });
+      }
+    } else if (roomSocket.rooms.has(channel) || (roomSocket.isGuest && roomSocket.guestRoomId === room.id)) {
+      removeFromRoom(roomSocket, room.id, 'keyChanged');
+    }
+  }
+
+  await broadcastParticipants(io, room.id);
+};
+
+// A guest's character was taken back on another device: the device that had it is out
+export const removeCharacterHolders = async (io, roomId, characterId) => {
+  let removed = false;
+  for (const roomSocket of await io.fetchSockets()) {
+    if (roomSocket.isGuest && roomSocket.guestRoomId === roomId && roomSocket.characterId === characterId) {
+      removeFromRoom(roomSocket, roomId, 'characterTaken');
+      removed = true;
+    }
+  }
+
+  if (removed) await broadcastParticipants(io, roomId);
+};
+
+// The account's sessions ended (its password changed, or it was deleted): its connections end
+// too. The page that made the change has a new session or none.
+export const endUserConnections = async (io, userId) => {
+  for (const userSocket of await io.fetchSockets()) {
+    if (userSocket.isAuthenticated && userSocket.userId === userId) {
+      userSocket.emit(SOCKET_EVENTS.SESSION_ENDED);
+      userSocket.disconnect(true);
+    }
+  }
 };
 
 // Loads the room and checks that this socket belongs to its host

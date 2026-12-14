@@ -4,7 +4,7 @@ import { i18n } from './i18n.js';
 import { roomEditor } from './roomEditor.js';
 import { characterSheet } from './characterSheet.js';
 import { worldManager } from './worldManager.js';
-import { escapeHtml, isTokenExpired, debugLog } from './utils.js';
+import { escapeHtml, isTokenExpired, tokenPayload, debugLog } from './utils.js';
 
 // State
 let currentUser = null;
@@ -15,6 +15,9 @@ let anonymousNickname = null;
 let guestCharacterId = null;
 let guestTokenKey = null; // localStorage key of the current guest token
 let deletingRoomId = null; // the room this page is deleting (see handleDeleteRoom)
+// The name this page's user goes by in the room: the host may take another one there
+// (kept by the server with the room), a player goes by the account's or the nickname
+let nameInRoom = null;
 
 // Room list: all of the host's rooms, and the world filter set by "View rooms"
 let myRooms = [];
@@ -112,16 +115,22 @@ async function handleQuickJoin() {
   }
 
   // The guest token proves this browser owns the character with this nickname
-  const tokenKey = `guestToken:${roomKey}:${nickname}`;
+  const tokenKey = guestTokenStorageKey(roomKey, nickname);
+  const keptTokens = keptGuestTokens(nickname);
 
   try {
-    const response = await api.joinAsGuest(roomKey, nickname, localStorage.getItem(tokenKey));
+    const response = await api.joinAsGuest(roomKey, nickname, keptTokens.map((kept) => kept.token));
 
     if (!response.room || !response.room.unique_key || !response.guestToken) {
       showMessage(i18n.t('messages.invalidRoomData'), 'error');
       return;
     }
 
+    // The new token replaces the ones kept for this room under this nickname (from earlier
+    // keys too); tokens for other rooms stay
+    for (const kept of keptTokens) {
+      if (tokenPayload(kept.token)?.roomId === response.room.id) localStorage.removeItem(kept.storageKey);
+    }
     localStorage.setItem(tokenKey, response.guestToken);
     guestTokenKey = tokenKey;
     api.setToken(response.guestToken);
@@ -147,6 +156,41 @@ async function handleQuickJoin() {
       : (tooManyAttemptsMessage(error) || error.message || i18n.t('messages.failedToJoinRoom'));
     showMessage(message, 'error');
   }
+}
+
+// Guest tokens are kept in localStorage under guestToken:<room key>:<nickname>. A room's key
+// may change: a token kept under an old key still proves which character is the guest's
+// (see the server's findOwnGuestCharacter), so a join sends all of the nickname's tokens.
+const GUEST_TOKEN_PREFIX = 'guestToken:';
+const MAX_GUEST_TOKENS_SENT = 20;
+
+function guestTokenStorageKey(roomKey, nickname) {
+  return `${GUEST_TOKEN_PREFIX}${roomKey}:${nickname}`;
+}
+
+// [{ storageKey, token }]: the tokens this browser keeps for the nickname, in any room.
+// Expired ones are dropped on the way.
+function keptGuestTokens(nickname) {
+  const storageKeys = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const storageKey = localStorage.key(i);
+    if (!storageKey?.startsWith(GUEST_TOKEN_PREFIX)) continue;
+    // A room key has no colon; a nickname may
+    const rest = storageKey.slice(GUEST_TOKEN_PREFIX.length);
+    const colon = rest.indexOf(':');
+    if (colon > 0 && rest.slice(colon + 1) === nickname) storageKeys.push(storageKey);
+  }
+
+  const kept = [];
+  for (const storageKey of storageKeys) {
+    const token = localStorage.getItem(storageKey);
+    if (!token || isTokenExpired(token)) {
+      localStorage.removeItem(storageKey);
+    } else {
+      kept.push({ storageKey, token });
+    }
+  }
+  return kept.slice(-MAX_GUEST_TOKENS_SENT);
 }
 
 // Auth listeners
@@ -239,8 +283,10 @@ function resetToSignedOut() {
   anonymousNickname = null;
   guestCharacterId = null;
   guestTokenKey = null;
+  nameInRoom = null;
   myRooms = [];
   roomFilter = null;
+  clearAccountForm();
 
   // Guests' room view hides the header
   document.querySelector('header').style.display = 'flex';
@@ -252,13 +298,13 @@ function resetToSignedOut() {
   quickJoinSection.classList.remove('hidden');
 }
 
-// The server rejected our token (a user's after 24 hours, a guest's after 30 days)
+// The server rejected our token: a user's after 24 hours or once the password changed;
+// a guest's after 30 days, or once the room's key changed or the character went to another
+// device. A guest's stays kept: after a new key it still proves which character is theirs.
 function handleSessionExpired() {
   const wasGuest = isAnonymous;
 
-  if (wasGuest) {
-    if (guestTokenKey) localStorage.removeItem(guestTokenKey);
-  } else {
+  if (!wasGuest) {
     localStorage.removeItem('token');
     localStorage.removeItem('user');
   }
@@ -288,6 +334,9 @@ function setupRoomListeners() {
   document.getElementById('create-room-btn').addEventListener('click', handleCreateRoom);
   document.getElementById('leave-room-btn').addEventListener('click', handleLeaveRoom);
   document.getElementById('delete-room-btn').addEventListener('click', handleDeleteRoom);
+  document.getElementById('new-room-key-btn').addEventListener('click', handleNewRoomKey);
+  document.getElementById('change-password-btn').addEventListener('click', handleChangePassword);
+  document.getElementById('delete-account-btn').addEventListener('click', handleDeleteAccount);
 
   // "View rooms" on a world filters the room list
   document.addEventListener('worldSelected', (e) => {
@@ -496,11 +545,10 @@ async function handleDeleteRoom() {
   }
 }
 
-// The host deleted the room this page is in (or its world): back to the room list, or for a
-// guest, whose session was for this room only, to the start screen
-function leaveDeletedRoom() {
+// The page is out of the room it shows (the room was deleted, or is no longer open to it):
+// back to the room list, or for a guest, whose session was for this room only, to the start screen
+function exitRoom(message) {
   if (isAnonymous) {
-    if (guestTokenKey) localStorage.removeItem(guestTokenKey);
     resetToSignedOut();
   } else {
     // Not to be joined again after a reconnect
@@ -511,7 +559,112 @@ function leaveDeletedRoom() {
     showRoomSelection();
     loadRooms();
   }
-  showMessage(i18n.t('messages.roomDeletedByHost'), 'error');
+  showMessage(message, 'error');
+}
+
+// The host deleted the room this page is in (or its world)
+function leaveDeletedRoom() {
+  if (isAnonymous && guestTokenKey) localStorage.removeItem(guestTokenKey);
+  exitRoom(i18n.t('messages.roomDeletedByHost'));
+}
+
+// The server took this page out of the room: the host gave it a new key (a guest's token is
+// kept, to come back to the same character with the new key), or the guest's character was
+// taken on another device (the token no longer proves it is this browser's)
+function leaveRemovedRoom(reason) {
+  if (reason === 'characterTaken') {
+    if (isAnonymous && guestTokenKey) localStorage.removeItem(guestTokenKey);
+    exitRoom(i18n.t('messages.characterTakenElsewhere'));
+  } else {
+    exitRoom(i18n.t('messages.removedByNewKey'));
+  }
+}
+
+// Host: a new key for the room. Whoever came in with the old one is out; players come back
+// with the new key to their own characters.
+async function handleNewRoomKey() {
+  if (!currentRoom) return;
+  if (!confirm(i18n.t('messages.confirmNewRoomKey'))) return;
+
+  const roomId = currentRoom.id;
+  try {
+    const { roomKey } = await api.changeRoomKey(roomId);
+    if (currentRoom && currentRoom.id === roomId) showRoomKey(roomKey);
+    showMessage(i18n.t('messages.roomKeyChanged', { key: roomKey }), 'success');
+  } catch (error) {
+    showMessage(error.message || i18n.t('messages.failedToChangeRoomKey'), 'error');
+  }
+}
+
+function showRoomKey(roomKey) {
+  currentRoom.unique_key = roomKey;
+  const roomKeyEl = document.getElementById('room-key-value');
+  if (roomKeyEl) roomKeyEl.textContent = roomKey;
+  setupCopyButton(roomKey);
+}
+
+// ---- Account ----
+
+function clearAccountForm() {
+  for (const id of ['current-password', 'new-password', 'new-password-repeat', 'delete-account-password']) {
+    const input = document.getElementById(id);
+    if (input) input.value = '';
+  }
+}
+
+// A new password ends every session of the account; this page goes on with the new token
+async function handleChangePassword() {
+  const currentPassword = document.getElementById('current-password').value;
+  const newPassword = document.getElementById('new-password').value;
+  const repeated = document.getElementById('new-password-repeat').value;
+
+  if (!currentPassword || !newPassword) {
+    showMessage(i18n.t('account.fillPasswords'), 'error');
+    return;
+  }
+  if (newPassword !== repeated) {
+    showMessage(i18n.t('account.passwordsDiffer'), 'error');
+    return;
+  }
+
+  // The server ends this page's connection too, along with the old session
+  socket.endingSession = true;
+  try {
+    const response = await api.changePassword(currentPassword, newPassword);
+    token = response.token;
+    localStorage.setItem('token', token);
+    api.setToken(token);
+    socket.connect(token);
+    setupSocketListeners();
+    clearAccountForm();
+    showMessage(i18n.t('account.passwordChanged'), 'success');
+  } catch (error) {
+    showMessage(tooManyAttemptsMessage(error) || error.message || i18n.t('account.failedToChangePassword'), 'error');
+  } finally {
+    socket.endingSession = false;
+  }
+}
+
+async function handleDeleteAccount() {
+  const password = document.getElementById('delete-account-password').value;
+  if (!password) {
+    showMessage(i18n.t('account.enterPassword'), 'error');
+    return;
+  }
+  if (!confirm(i18n.t('account.deleteConfirm'))) return;
+
+  socket.endingSession = true;
+  try {
+    await api.deleteAccount(password);
+    localStorage.removeItem('token');
+    localStorage.removeItem('user');
+    resetToSignedOut();
+    showMessage(i18n.t('account.deleted'), 'success');
+  } catch (error) {
+    showMessage(tooManyAttemptsMessage(error) || error.message || i18n.t('account.failedToDelete'), 'error');
+  } finally {
+    socket.endingSession = false;
+  }
 }
 
 function handleRollDice(diceValue) {
@@ -588,6 +741,14 @@ function setupSocketListeners() {
       updateDicePermissionUI(allowClientDiceRolls);
     }
     
+    // The new key button, for the host
+    document.getElementById('new-room-key-btn').classList.toggle('hidden', !isHost);
+
+    // The name tokens and rolls go by: the host's may be one taken in this room
+    nameInRoom = isAnonymous
+      ? anonymousNickname
+      : (isHost && data.room.host_display_name) || currentUser.username;
+
     // Setup display name control for host
     setupDisplayNameControl(isHost);
     
@@ -608,7 +769,7 @@ function setupSocketListeners() {
       debugLog('Initializing roomEditor for authenticated host');
       roomEditor.init(data.room, true, data.config);
       roomEditor.setParticipants(data.participants);
-      roomEditor.setCurrentUsername(currentUser.username);
+      roomEditor.setCurrentUsername(nameInRoom);
       characterSheet.init(data.room, true, currentUser, null);
       if (charactersTab) charactersTab.style.display = 'block';
     } else {
@@ -656,10 +817,12 @@ function setupSocketListeners() {
   });
 
   socket.onNameChanged((data) => {
-    // Our own new name: tokens and rolls go by it
+    // Our own new name in this room (the account keeps its own): tokens and rolls go by it
     if (!isAnonymous && currentUser && data.userId === currentUser.id) {
-      currentUser.username = data.newName;
+      nameInRoom = data.newName;
       roomEditor.setCurrentUsername(data.newName);
+      const input = document.getElementById('display-name-input');
+      if (input) input.value = data.newName;
     }
     showMessage(`${data.oldName} ${i18n.t('messages.nameChanged')} ${data.newName}`, 'info');
   });
@@ -668,6 +831,17 @@ function setupSocketListeners() {
     // The host who deleted it from this page is already leaving (handleDeleteRoom)
     if (!currentRoom || currentRoom.id !== data.roomId || deletingRoomId === data.roomId) return;
     leaveDeletedRoom();
+  });
+
+  socket.onRoomRemoved((data) => {
+    if (!currentRoom || currentRoom.id !== data.roomId) return;
+    leaveRemovedRoom(data.reason);
+  });
+
+  // The host's page: the key changed (here, or on another of the host's pages)
+  socket.onRoomKeyChanged((data) => {
+    if (!currentRoom || currentRoom.id !== data.roomId) return;
+    showRoomKey(data.roomKey);
   });
 
   socket.onCharacterCreated((data) => {
@@ -696,6 +870,8 @@ function setupSocketListeners() {
   });
 
   socket.onError((data) => {
+    // An ended session is told by handleSessionExpired
+    if (data?.code === 'TOKEN_INVALID') return;
     showMessage(tooManyAttemptsMessage(data) || i18n.serverMessage(data?.message) || i18n.t('messages.requestFailed'), 'error');
   });
 }
@@ -765,6 +941,7 @@ function showRoomViewAnonymous() {
   
   // Anonymous users are never hosts
   roomView.classList.remove('host-view');
+  document.getElementById('new-room-key-btn').classList.add('hidden');
   
   // Hide authenticated-only elements
   const header = document.querySelector('header');
@@ -1033,11 +1210,7 @@ function setupDisplayNameControl(isHost) {
     control.classList.remove('hidden');
     
     // Set current name
-    if (isAnonymous) {
-      input.value = anonymousNickname || '';
-    } else if (currentUser) {
-      input.value = currentUser.username || '';
-    }
+    input.value = nameInRoom || '';
 
     // Use onclick to prevent duplicate listeners
     updateBtn.onclick = handleUpdateDisplayName;

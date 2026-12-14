@@ -4,6 +4,9 @@ import { i18n } from './i18n.js';
 import { socket as socketClient } from './socket.js';
 import { escapeHtml as esc, safeImageUrl, ROOM_IMAGE_TYPES, isRoomImageType, uploadErrorMessage } from './utils.js';
 
+// A guest's character: no account behind it, and not an NPC
+const isGuestCharacter = (character) => character.user_id === null && character.character_type !== 'npc';
+
 const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 function deepEqual(a, b) {
@@ -483,6 +486,7 @@ class CharacterSheet {
               placeholder="${i18n.t('room.characterName')}" ${!canEdit ? 'readonly' : (!canEditName ? 'readonly' : '')} />
             <div class="character-actions">
               ${canEdit ? '<button class="save-character-btn primary-btn">' + i18n.t('room.saveCharacter') + '</button>' : ''}
+              ${this.isHost && isGuestCharacter(character) ? '<button class="release-character-btn secondary-btn" title="' + esc(i18n.t('room.releaseCharacterTitle')) + '">' + esc(i18n.t('room.releaseCharacter')) + '</button>' : ''}
               ${this.isHost ? '<button class="delete-character-btn secondary-btn">' + i18n.t('room.deleteCharacter') + '</button>' : ''}
             </div>
             <div class="char-info-grid">
@@ -1025,6 +1029,12 @@ class CharacterSheet {
       saveBtn.onclick = () => this.saveCharacter(characterId);
     }
 
+    // Release a guest's character to another device (host only)
+    const releaseBtn = document.querySelector('.release-character-btn');
+    if (releaseBtn) {
+      releaseBtn.onclick = () => this.releaseCharacter(characterId);
+    }
+
     // Delete button (host only)
     const deleteBtn = document.querySelector('.delete-character-btn');
     if (deleteBtn) {
@@ -1334,6 +1344,26 @@ class CharacterSheet {
     };
 
     input.click();
+  }
+
+  // A guest's character is theirs on one browser. When the guest asks (a new phone, another
+  // computer), the host lets them take it there for an hour, with the room's key and the same
+  // nickname; the browser that had it is then out.
+  async releaseCharacter(characterId) {
+    const character = this.characters.get(characterId);
+    if (!character) return;
+
+    const name = character.character_data?.investigatorInfo?.name || i18n.t('room.unnamedCharacter');
+    if (!confirm(i18n.t('messages.confirmReleaseCharacter', { name }))) return;
+
+    try {
+      const { reclaimUntil } = await api.releaseCharacter(this.currentRoom.id, characterId);
+      const time = new Date(reclaimUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      alert(i18n.t('messages.characterReleased', { name, time }));
+    } catch (error) {
+      console.error('Failed to release character:', error);
+      alert(error.message || i18n.t('messages.failedToReleaseCharacter'));
+    }
   }
 
   async deleteCharacter(characterId) {
