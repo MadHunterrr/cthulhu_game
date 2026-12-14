@@ -84,6 +84,13 @@ CREATE TABLE rooms (
 }
 ```
 
+### A New Room's First Scene
+
+A room is created with one scene, "Default Scene" (id `default`), holding one subscene, "Main"
+(id `default`), which players can see and which is current. Players who join before the host
+has changed anything see it, and the host renames it or adds more. Rooms created by older
+versions with no scenes get the same scene when the server starts.
+
 ## API Endpoints
 
 ### Get Room Config

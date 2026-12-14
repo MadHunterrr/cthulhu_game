@@ -578,10 +578,16 @@ class RoomEditor {
     } else {
       this.currentSceneId = null;
       this.currentSubsceneId = null;
-      const display = document.getElementById('scene-resource-display');
-      if (display) {
-        display.innerHTML = `<p class="placeholder">${escapeHtml(i18n.t('room.noSceneResource'))}</p>`;
-      }
+      this.showNoScene();
+    }
+  }
+
+  // No scene to show: a player whose host has hidden every scene
+  showNoScene() {
+    const display = document.getElementById('scene-resource-display');
+    if (display) {
+      display.removeAttribute('data-zoom-hint');
+      display.innerHTML = `<p class="placeholder">${escapeHtml(i18n.t('room.noSceneResource'))}</p>`;
     }
   }
 
@@ -1108,12 +1114,14 @@ class RoomEditor {
       : this.roomConfig.scenes.find(s => s.id === this.currentSceneId);
     if (!currentScene) {
       console.warn('displayCurrentResource: Scene not found:', this.currentSceneId);
+      this.showNoScene();
       return;
     }
     
     const currentSubscene = currentScene.subScenes.find(ss => ss.id === this.currentSubsceneId);
     if (!currentSubscene) {
       console.warn('displayCurrentResource: Subscene not found:', this.currentSubsceneId, 'in scene:', this.currentSceneId);
+      this.showNoScene();
       return;
     }
     

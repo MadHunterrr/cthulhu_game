@@ -30,6 +30,41 @@ const generateRoomKey = () => {
   return key;
 };
 
+// The scene a room starts with: one subscene, which players see and which is current.
+// The host's page used to make it up for itself only, so until the host first saved, players
+// of a new room saw no scene at all. Same ids and names the host's page gives that scene.
+const firstScenes = () => [{
+  id: 'default',
+  name: 'Default Scene',
+  isAvailable: true,
+  subScenes: [{
+    id: 'default',
+    name: 'Main',
+    isAvailable: true,
+    isSelected: true,
+    isMap: false,
+    playerPositions: [],
+    resource: ''
+  }]
+}];
+
+// Gives rooms that have no scenes their first scene, and keeps the rest of their config
+const GIVE_FIRST_SCENES = `
+  UPDATE rooms
+  SET config = jsonb_set(
+    CASE WHEN jsonb_typeof(config) = 'object' THEN config ELSE '{}'::jsonb END,
+    '{scenes}', $1::jsonb)
+  WHERE coalesce(jsonb_array_length(
+    CASE WHEN jsonb_typeof(config->'scenes') = 'array' THEN config->'scenes' END), 0) = 0`;
+
+// Rooms created before rooms got their first scene on the server (run at start)
+export const addMissingFirstScenes = async () => {
+  const result = await db.query(GIVE_FIRST_SCENES, [JSON.stringify(firstScenes())]);
+  if (result.rowCount > 0) {
+    logger.info(`Gave ${result.rowCount} room(s) without scenes their first scene`);
+  }
+};
+
 export const createRoom = async (name, hostId, worldId = null) => {
   if (!name || !hostId) {
     throw new Error('Room name and host ID are required');
@@ -57,13 +92,18 @@ export const createRoom = async (name, hostId, worldId = null) => {
       }
     }
 
-    // Create room
+    // Create room: the column's default config, with the first scene (unless that default
+    // already has scenes)
     const roomResult = await client.query(
       'INSERT INTO rooms (name, host_id, unique_key, scene_data, world_id) VALUES ($1, $2, $3, $4, $5) RETURNING *',
       [name, hostId, uniqueKey, {}, worldId]
     );
+    const withScenes = await client.query(
+      `${GIVE_FIRST_SCENES} AND id = $2 RETURNING *`,
+      [JSON.stringify(firstScenes()), roomResult.rows[0].id]
+    );
 
-    const room = roomResult.rows[0];
+    const room = withScenes.rows[0] || roomResult.rows[0];
 
     // Add host as participant
     await client.query(

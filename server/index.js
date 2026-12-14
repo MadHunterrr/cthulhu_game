@@ -10,6 +10,7 @@ const startServer = async () => {
   const { default: app } = await import('./app.js');
   const { initializeSocket } = await import('./socket/index.js');
   const { prepareRoomImages } = await import('./services/image.service.js');
+  const { addMissingFirstScenes } = await import('./services/room.service.js');
 
   // Create HTTP server
   const httpServer = createServer(app);
@@ -22,6 +23,13 @@ const startServer = async () => {
     await prepareRoomImages();
   } catch (error) {
     logger.error('Failed to prepare room images:', error);
+  }
+
+  // Rooms created without scenes get the first scene players see
+  try {
+    await addMissingFirstScenes();
+  } catch (error) {
+    logger.error('Failed to give rooms their first scene:', error);
   }
 
   // Start server
