@@ -4,7 +4,14 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title data-i18n="appTitle">Cthulhu VTT</title>
-  <link rel="stylesheet" href="style.css">
+  <!-- In this order: later sheets build on earlier ones -->
+  <link rel="stylesheet" href="css/base.css">
+  <link rel="stylesheet" href="css/lobby.css">
+  <link rel="stylesheet" href="css/room.css">
+  <link rel="stylesheet" href="css/scenes.css">
+  <link rel="stylesheet" href="css/sheet.css">
+  <link rel="stylesheet" href="css/dialogs.css">
+  <link rel="stylesheet" href="css/play-tools.css">
 </head>
 <body>
   <div id="app">
@@ -15,8 +22,8 @@
         <p class="subtitle" data-i18n="quickJoin.subtitle">Join a game session</p>
         
         <div class="join-form">
-          <input type="text" id="quick-nickname" data-i18n-placeholder="quickJoin.nicknamePlaceholder" placeholder="Your nickname" maxlength="30" />
-          <input type="text" id="quick-room-key" data-i18n-placeholder="quickJoin.roomKeyPlaceholder" placeholder="Room key (e.g., ABC12345)" maxlength="12" />
+          <input type="text" id="quick-nickname" autocomplete="nickname" data-i18n-placeholder="quickJoin.nicknamePlaceholder" data-i18n-aria-label="quickJoin.nicknamePlaceholder" placeholder="Your nickname" maxlength="30" />
+          <input type="text" id="quick-room-key" autocomplete="off" data-i18n-placeholder="quickJoin.roomKeyPlaceholder" data-i18n-aria-label="quickJoin.roomKeyPlaceholder" placeholder="Room key (e.g., ABC12345)" maxlength="12" />
           <button id="quick-join-btn" class="primary-btn" data-i18n="quickJoin.joinButton">Join Game</button>
         </div>
 
@@ -37,19 +44,36 @@
         
         <div id="login-form" class="auth-form">
           <h2 data-i18n="auth.login.title">Login</h2>
-          <input type="text" id="login-username" data-i18n-placeholder="auth.login.usernamePlaceholder" placeholder="Username" />
-          <input type="password" id="login-password" data-i18n-placeholder="auth.login.passwordPlaceholder" placeholder="Password" />
+          <input type="text" id="login-username" autocomplete="username" data-i18n-placeholder="auth.login.usernamePlaceholder" data-i18n-aria-label="auth.login.usernamePlaceholder" placeholder="Username" />
+          <input type="password" id="login-password" autocomplete="current-password" data-i18n-placeholder="auth.login.passwordPlaceholder" data-i18n-aria-label="auth.login.passwordPlaceholder" placeholder="Password" />
           <button id="login-btn" data-i18n="auth.login.loginButton">Login</button>
+          <p id="forgot-password-line" class="hidden"><a href="#" id="show-forgot" data-i18n="auth.forgot.link">Forgot your password?</a></p>
           <p><span data-i18n="auth.login.noAccount">Don't have an account?</span> <a href="#" id="show-register" data-i18n="auth.login.registerLink">Register</a></p>
         </div>
 
         <div id="register-form" class="auth-form hidden">
           <h2 data-i18n="auth.register.title">Register</h2>
-          <input type="text" id="register-username" maxlength="50" data-i18n-placeholder="auth.register.usernamePlaceholder" placeholder="Username" />
-          <input type="email" id="register-email" maxlength="254" data-i18n-placeholder="auth.register.emailPlaceholder" placeholder="Email" />
-          <input type="password" id="register-password" data-i18n-placeholder="auth.register.passwordPlaceholder" placeholder="Password" />
+          <input type="text" id="register-username" maxlength="50" autocomplete="username" data-i18n-placeholder="auth.register.usernamePlaceholder" data-i18n-aria-label="auth.register.usernamePlaceholder" placeholder="Username" />
+          <input type="email" id="register-email" maxlength="254" autocomplete="email" data-i18n-placeholder="auth.register.emailPlaceholder" data-i18n-aria-label="auth.register.emailPlaceholder" placeholder="Email" />
+          <input type="password" id="register-password" autocomplete="new-password" data-i18n-placeholder="auth.register.passwordPlaceholder" data-i18n-aria-label="auth.register.passwordPlaceholder" placeholder="Password" />
           <button id="register-btn" data-i18n="auth.register.registerButton">Register</button>
           <p><span data-i18n="auth.register.haveAccount">Already have an account?</span> <a href="#" id="show-login" data-i18n="auth.register.loginLink">Login</a></p>
+        </div>
+
+        <div id="forgot-form" class="auth-form hidden">
+          <h2 data-i18n="auth.forgot.title">Forgot your password?</h2>
+          <p class="auth-hint" data-i18n="auth.forgot.hint">Enter your username or email: we will send a link to choose a new password.</p>
+          <input type="text" id="forgot-login" maxlength="254" autocomplete="username" data-i18n-placeholder="auth.forgot.loginPlaceholder" data-i18n-aria-label="auth.forgot.loginPlaceholder" placeholder="Username or email" />
+          <button id="forgot-btn" data-i18n="auth.forgot.sendButton">Send the link</button>
+          <p><a href="#" class="back-to-login" data-i18n="auth.forgot.back">Back to login</a></p>
+        </div>
+
+        <div id="reset-form" class="auth-form hidden">
+          <h2 data-i18n="auth.reset.title">Choose a new password</h2>
+          <input type="password" id="reset-password" autocomplete="new-password" data-i18n-placeholder="auth.reset.passwordPlaceholder" data-i18n-aria-label="auth.reset.passwordPlaceholder" placeholder="New password" />
+          <input type="password" id="reset-password-repeat" autocomplete="new-password" data-i18n-placeholder="auth.reset.repeatPlaceholder" data-i18n-aria-label="auth.reset.repeatPlaceholder" placeholder="Repeat the new password" />
+          <button id="reset-btn" data-i18n="auth.reset.saveButton">Save the password</button>
+          <p><a href="#" class="back-to-login" data-i18n="auth.forgot.back">Back to login</a></p>
         </div>
       </div>
     </div>
@@ -70,14 +94,15 @@
         <h2 data-i18n="worlds.title">Your Worlds</h2>
         <div class="world-controls">
           <button id="create-world-btn" data-i18n="worlds.createButton">Create World</button>
+          <button id="import-archive-btn" class="secondary-btn" data-i18n="archives.importButton" data-i18n-title="archives.importTitle" title="Import a world or room from a file">Import from a file</button>
         </div>
         <div id="world-list"></div>
 
         <!-- Rooms Section -->
         <h2 data-i18n="rooms.title">Your Rooms</h2>
         <div class="room-controls">
-          <input type="text" id="new-room-name" maxlength="100" data-i18n-placeholder="rooms.newRoomPlaceholder" placeholder="Room name" />
-          <select id="room-world-select">
+          <input type="text" id="new-room-name" maxlength="100" data-i18n-placeholder="rooms.newRoomPlaceholder" data-i18n-aria-label="rooms.newRoomPlaceholder" placeholder="Room name" />
+          <select id="room-world-select" data-i18n-aria-label="worlds.worldOfRoom" aria-label="World">
             <option value="null" data-i18n="worlds.noWorldOption">No world (standalone room)</option>
           </select>
           <button id="create-room-btn" data-i18n="rooms.createButton">Create Room</button>
@@ -92,14 +117,14 @@
           <p data-i18n="rooms.joinByKeyInfo"><strong>Join by key:</strong> Enter nickname and room key on the home page</p>
         </div>
 
-        <!-- Account: no password reset (the server sends no mail), so these need the password -->
+        <!-- Account: a new password and deleting the account need the current password (a forgotten one: see passwordReset.js) -->
         <details id="account-panel" class="account-panel">
           <summary data-i18n="account.title">Account</summary>
           <div class="account-form">
             <h3 data-i18n="account.changePasswordTitle">Change password</h3>
-            <input type="password" id="current-password" autocomplete="current-password" data-i18n-placeholder="account.currentPasswordPlaceholder" placeholder="Current password" />
-            <input type="password" id="new-password" autocomplete="new-password" data-i18n-placeholder="account.newPasswordPlaceholder" placeholder="New password" />
-            <input type="password" id="new-password-repeat" autocomplete="new-password" data-i18n-placeholder="account.repeatPasswordPlaceholder" placeholder="New password again" />
+            <input type="password" id="current-password" autocomplete="current-password" data-i18n-placeholder="account.currentPasswordPlaceholder" data-i18n-aria-label="account.currentPasswordPlaceholder" placeholder="Current password" />
+            <input type="password" id="new-password" autocomplete="new-password" data-i18n-placeholder="account.newPasswordPlaceholder" data-i18n-aria-label="account.newPasswordPlaceholder" placeholder="New password" />
+            <input type="password" id="new-password-repeat" autocomplete="new-password" data-i18n-placeholder="account.repeatPasswordPlaceholder" data-i18n-aria-label="account.repeatPasswordPlaceholder" placeholder="New password again" />
             <button id="change-password-btn" data-i18n="account.changePasswordButton">Change password</button>
             <p class="account-note" data-i18n="account.changePasswordNote">You stay signed in here; your other devices are signed out.</p>
           </div>
@@ -111,7 +136,7 @@
           <div class="account-form account-danger">
             <h3 data-i18n="account.deleteTitle">Delete account</h3>
             <p class="account-note" data-i18n="account.deleteNote">Your worlds and rooms are deleted with it.</p>
-            <input type="password" id="delete-account-password" autocomplete="current-password" data-i18n-placeholder="account.passwordPlaceholder" placeholder="Password" />
+            <input type="password" id="delete-account-password" autocomplete="current-password" data-i18n-placeholder="account.passwordPlaceholder" data-i18n-aria-label="account.passwordPlaceholder" placeholder="Password" />
             <button id="delete-account-btn" class="danger-btn" data-i18n="account.deleteButton">Delete account</button>
           </div>
         </details>
@@ -125,13 +150,13 @@
             <div class="room-key-display">
               <span data-i18n="room.shareKey">Share this key: </span>
               <code id="room-key-value">LOADING...</code>
-              <button id="copy-room-key-btn" class="icon-btn" data-i18n-title="room.copyKeyTitle" title="Copy room key">📋</button>
+              <button id="copy-room-key-btn" class="icon-btn" data-i18n-title="room.copyKeyTitle" data-i18n-aria-label="room.copyKeyTitle" aria-label="Copy room key" title="Copy room key">📋</button>
               <button id="new-room-key-btn" class="btn-small hidden" data-i18n="room.newKeyButton" data-i18n-title="room.newKeyTitle" title="Give the room a new key">New key</button>
             </div>
             <div class="display-name-control hidden" id="display-name-control">
-              <label data-i18n="room.yourDisplayName">Your display name:</label>
+              <label for="display-name-input" data-i18n="room.yourDisplayName">Your display name:</label>
               <input type="text" id="display-name-input" maxlength="30" />
-              <button id="update-name-btn" class="icon-btn" data-i18n-title="room.updateNameTitle" title="Update name">✓</button>
+              <button id="update-name-btn" class="icon-btn" data-i18n-title="room.updateNameTitle" data-i18n-aria-label="room.updateNameTitle" aria-label="Update name" title="Update name">✓</button>
             </div>
           </div>
           <div class="room-header-actions">
@@ -143,19 +168,20 @@
         </div>
 
         <!-- Main Tab Navigation -->
-        <div class="main-tabs">
-          <button id="scenes-tab" class="main-tab-btn active" data-i18n="room.scenesTab">Scenes</button>
-          <button id="characters-tab" class="main-tab-btn" data-i18n="room.charactersTab">Player Cards</button>
+        <div class="main-tabs" role="tablist" data-i18n-aria-label="room.tabsLabel" aria-label="Room">
+          <button id="scenes-tab" class="main-tab-btn active" role="tab" aria-selected="true" aria-controls="scene-area" data-i18n="room.scenesTab">Scenes</button>
+          <button id="characters-tab" class="main-tab-btn" role="tab" aria-selected="false" tabindex="-1" aria-controls="characters-area" data-i18n="room.charactersTab">Player Cards</button>
+          <button id="handouts-tab" class="main-tab-btn" role="tab" aria-selected="false" tabindex="-1" aria-controls="handouts-area"><span data-i18n="handouts.tab">Handouts</span> <span id="handouts-badge" class="tab-badge hidden" aria-live="polite"></span></button>
         </div>
 
         <div class="room-content">
           <!-- Map/Scene Area -->
-          <div class="scene-area">
+          <div class="scene-area" id="scene-area" role="tabpanel" aria-labelledby="scenes-tab">
             <!-- Scene Tabs (Top) -->
             <div id="scene-tabs" class="scene-tabs">
               <div class="tabs-container">
                 <!-- Scene tabs are generated here once the room has loaded -->
-                <button id="add-scene-btn" class="tab-btn add-btn hidden" data-i18n-title="room.addScene" title="Add Scene">+</button>
+                <button id="add-scene-btn" class="tab-btn add-btn hidden" data-i18n-title="room.addScene" data-i18n-aria-label="room.addScene" aria-label="Add Scene" title="Add Scene">+</button>
               </div>
             </div>
 
@@ -164,12 +190,12 @@
               <!-- SubScene Tabs (Left) -->
               <div id="subscene-tabs" class="subscene-tabs">
                 <!-- Subscene tabs are generated here once the room has loaded -->
-                <button id="add-subscene-btn" class="tab-btn vertical add-btn hidden" data-i18n-title="room.addSubscene" title="Add SubScene">+</button>
+                <button id="add-subscene-btn" class="tab-btn vertical add-btn hidden" data-i18n-title="room.addSubscene" data-i18n-aria-label="room.addSubscene" aria-label="Add SubScene" title="Add SubScene">+</button>
               </div>
 
               <!-- Scene Display -->
               <div id="scene-canvas">
-                <div id="scene-resource-display">
+                <div id="scene-resource-display" role="region" data-i18n-aria-label="room.sceneLabel" aria-label="Scene">
                   <!-- Scene resource (image/map) will be displayed here -->
                   <p class="placeholder" data-i18n="room.loadingRoom">Loading room...</p>
                 </div>
@@ -178,7 +204,7 @@
           </div>
 
           <!-- Player Cards Area -->
-          <div id="characters-area" class="characters-area hidden">
+          <div id="characters-area" class="characters-area hidden" role="tabpanel" aria-labelledby="characters-tab">
             <div class="character-list-sidebar">
               <h3 data-i18n="room.playerCards">Player Cards</h3>
               <div id="character-list"></div>
@@ -186,6 +212,15 @@
             <div id="character-sheet-container" class="character-sheet-container">
               <p class="placeholder" data-i18n="room.selectCharacter">Select a character to view their card</p>
             </div>
+          </div>
+
+          <!-- Handouts: what the Keeper shows the players -->
+          <div id="handouts-area" class="handouts-area hidden" role="tabpanel" aria-labelledby="handouts-tab">
+            <div class="handouts-toolbar">
+              <h3 data-i18n="handouts.title">Handouts</h3>
+              <button type="button" id="new-handout-btn" class="btn-small hidden" data-i18n="handouts.new">+ New handout</button>
+            </div>
+            <div id="handouts-list" class="handouts-list"></div>
           </div>
 
           <!-- Dice Roll Animation Overlay -->
@@ -204,6 +239,31 @@
               <ul id="participants-list"></ul>
             </div>
 
+            <!-- The party: every character at a glance (the Keeper's) -->
+            <div class="panel hidden" id="party-panel">
+              <div class="panel-heading">
+                <h3 data-i18n="party.title">Party</h3>
+                <button type="button" id="new-day-btn" class="btn-small" data-i18n="party.newDay" data-i18n-title="party.newDayTitle" title="A new day of play">New day</button>
+              </div>
+              <div id="party-list" class="party-list"></div>
+            </div>
+
+            <!-- The order of a fight -->
+            <div class="panel hidden" id="combat-panel">
+              <div class="panel-heading">
+                <h3 data-i18n="combat.title">Fight</h3>
+                <span id="combat-round" class="combat-round"></span>
+              </div>
+              <ol id="combat-order" class="combat-order"></ol>
+              <button type="button" id="combat-start-btn" class="btn-small hidden" data-i18n="combat.startButton">Start a fight</button>
+              <div id="combat-controls" class="combat-controls hidden">
+                <button type="button" id="combat-previous-btn" class="btn-small" data-i18n="combat.previous" data-i18n-title="combat.previousTitle" data-i18n-aria-label="combat.previousTitle" aria-label="Back" title="Back">◀</button>
+                <button type="button" id="combat-next-btn" class="btn-small app-dialog-primary" data-i18n="combat.next">Next ▶</button>
+                <button type="button" id="combat-add-btn" class="btn-small" data-i18n="combat.add">Add</button>
+                <button type="button" id="combat-end-btn" class="btn-small" data-i18n="combat.end">End</button>
+              </div>
+            </div>
+
             <!-- Dice Roller -->
             <div class="panel">
               <h3 data-i18n="room.diceRollerTitle">Dice Roller</h3>
@@ -213,16 +273,33 @@
                   <!-- Dice buttons will be generated here -->
                 </div>
                 <div id="dice-expression" class="dice-expression">
-                  <input type="text" id="dice-expression-input" maxlength="60" autocomplete="off" data-i18n-placeholder="dice.expressionPlaceholder" data-i18n-title="dice.expressionTitle" placeholder="3d6×5, 2d6+6…" title="Dice to roll" />
+                  <input type="text" id="dice-expression-input" maxlength="60" autocomplete="off" data-i18n-placeholder="dice.expressionPlaceholder" data-i18n-aria-label="dice.expressionTitle" data-i18n-title="dice.expressionTitle" placeholder="3d6×5, 2d6+6…" title="Dice to roll" />
                   <button type="button" id="dice-expression-btn" class="btn-small" data-i18n="dice.rollButton">Roll</button>
                 </div>
                 <label id="hidden-roll-control" class="hidden-roll-control hidden" data-i18n-title="dice.hiddenTitle" title="Only you see the result">
                   <input type="checkbox" id="hidden-roll-checkbox" />
                   <span data-i18n="dice.hiddenRoll">Hidden roll</span>
                 </label>
+                <button type="button" id="opposed-roll-btn" class="btn-small hidden" data-i18n="dice.opposedButton">Opposed roll</button>
               </div>
-              <div id="dice-results"></div>
+              <div id="dice-results" role="log" aria-live="polite" data-i18n-aria-label="room.diceRollerTitle" aria-label="Dice results"></div>
               <button id="clear-dice-results-btn" style="display: none;" data-i18n="room.clearDiceResults">Clear Results</button>
+            </div>
+
+            <!-- The room's chat -->
+            <div class="panel" id="chat-panel">
+              <div class="panel-heading">
+                <h3 data-i18n="chat.title">Chat</h3>
+                <button type="button" id="clear-chat-btn" class="btn-small hidden" data-i18n="chat.clear">Clear</button>
+              </div>
+              <div id="chat-messages" class="chat-messages" role="log" aria-live="polite" data-i18n-aria-label="chat.title" aria-label="Chat"></div>
+              <form id="chat-form" class="chat-form">
+                <select id="chat-recipient" class="chat-recipient" data-i18n-aria-label="chat.recipientLabel" aria-label="To"></select>
+                <div class="chat-input-row">
+                  <input type="text" id="chat-input" maxlength="1000" autocomplete="off" data-i18n-placeholder="chat.placeholder" data-i18n-aria-label="chat.placeholder" placeholder="Message…" aria-label="Message" />
+                  <button type="submit" class="btn-small" data-i18n="chat.send">Send</button>
+                </div>
+              </form>
             </div>
           </div>
         </div>

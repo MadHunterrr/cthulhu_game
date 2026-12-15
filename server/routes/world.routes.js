@@ -1,5 +1,6 @@
 import express from 'express';
 import * as worldService from '../services/world.service.js';
+import * as archiveService from '../services/archive.service.js';
 import { authenticateToken } from '../middleware/auth.middleware.js';
 import { logger } from '../utils/logger.js';
 import { HTTP_STATUS } from '../utils/constants.js';
@@ -133,6 +134,46 @@ router.get('/:worldId/rooms', loadOwnWorld, async (req, res) => {
   } catch (error) {
     logger.error('Get world rooms error:', error);
     sendError(res, HTTP_STATUS.INTERNAL_SERVER_ERROR, 'Failed to get world rooms');
+  }
+});
+
+// The world as one file: its rooms' scenes, characters and handouts, pictures included (see
+// services/archive.service.js)
+router.get('/:worldId/export', loadOwnWorld, async (req, res) => {
+  try {
+    const rooms = (await worldService.getWorldRooms(req.world.id)).reverse();
+    res.json(await archiveService.exportRooms(rooms, req.world));
+  } catch (error) {
+    logger.error('Export world error:', error);
+    sendError(res, HTTP_STATUS.INTERNAL_SERVER_ERROR, 'Failed to export the world');
+  }
+});
+
+// Imports a world or room archive (the request body, read here after the sign-in check, with a
+// larger limit than other requests: see app.js). ?worldId=: into one of the host's worlds;
+// without it, a world archive becomes a new world and a room archive a room of no world.
+router.post('/import', express.json({ limit: archiveService.MAX_ARCHIVE_SIZE }), async (req, res) => {
+  try {
+    let worldId = null;
+    if (req.query.worldId !== undefined) {
+      worldId = parseId(req.query.worldId);
+      const world = worldId ? await worldService.getWorldById(worldId) : null;
+      if (!world || world.host_id !== req.user.id) {
+        return sendError(res, HTTP_STATUS.NOT_FOUND, 'World not found');
+      }
+    }
+
+    const { world, rooms } = await archiveService.importArchive(req.body, { hostId: req.user.id, worldId });
+    res.status(HTTP_STATUS.CREATED).json({
+      world,
+      rooms: rooms.map((room) => ({ id: room.id, name: room.name, world_id: room.world_id }))
+    });
+  } catch (error) {
+    if (error instanceof archiveService.ArchiveError) {
+      return sendError(res, HTTP_STATUS.BAD_REQUEST, error.message);
+    }
+    logger.error('Import archive error:', error);
+    sendError(res, HTTP_STATUS.INTERNAL_SERVER_ERROR, 'Failed to import the archive');
   }
 });
 

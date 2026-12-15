@@ -4,6 +4,7 @@ import { dirname, join } from 'path';
 import authRoutes from './routes/auth.routes.js';
 import roomsRoutes from './routes/rooms.routes.js';
 import worldRoutes from './routes/world.routes.js';
+import handoutRoutes from './routes/handouts.routes.js';
 import { logger } from './utils/logger.js';
 import { HTTP_STATUS } from './utils/constants.js';
 import { config } from './config.js';
@@ -53,7 +54,10 @@ app.use((req, res, next) => {
 // JSON bodies: room configs and character sheets, which hold image addresses, not images (those
 // come to their own routes, up to 10 MB). Socket messages have the same 1 MB limit (socket.io's).
 // The client sends no forms, so no other body is read.
-app.use(express.json({ limit: '1mb' }));
+// Archives are read by their own route, after the sign-in check (see routes/world.routes.js).
+const jsonBody = express.json({ limit: '1mb' });
+const ARCHIVE_IMPORT_PATH = '/api/worlds/import';
+app.use((req, res, next) => (req.path === ARCHIVE_IMPORT_PATH ? next() : jsonBody(req, res, next)));
 
 // Request logging: API calls; the page's files and images only with LOG_LEVEL=debug
 app.use((req, res, next) => {
@@ -70,6 +74,7 @@ app.get('/health', (req, res) => {
 // Routes
 app.use('/api/auth', authRoutes);
 app.use('/api/worlds', worldRoutes);
+app.use('/api/rooms/:roomId/handouts', handoutRoutes);
 app.use('/api/rooms', roomsRoutes);
 
 // Uploaded room images (see services/image.service.js). A file name is never reused,

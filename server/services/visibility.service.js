@@ -13,9 +13,11 @@ export const filterScenesForPlayer = (scenes) => {
 
     const sceneVisible = isTrue(scene.isAvailable);
     const subScenes = Array.isArray(scene.subScenes) ? scene.subScenes : [];
-    const visibleSubScenes = subScenes.filter((subscene) =>
-      subscene && (isTrue(subscene.isSelected) || (sceneVisible && isTrue(subscene.isAvailable)))
-    );
+    const visibleSubScenes = subScenes
+      .filter((subscene) =>
+        subscene && (isTrue(subscene.isSelected) || (sceneVisible && isTrue(subscene.isAvailable)))
+      )
+      .map((subscene) => (subscene.fog === undefined ? subscene : { ...subscene, fog: sanitizeFog(subscene.fog) }));
 
     if (!sceneVisible && visibleSubScenes.length === 0) return [];
     return [{ ...scene, subScenes: visibleSubScenes }];
@@ -44,6 +46,28 @@ export const filterConfigForPlayer = (config) => {
   return filtered;
 };
 
+export const MAX_FOG_AREAS = 500;
+
+const fraction = (value) => (Number.isFinite(value) ? Math.min(Math.max(value, 0), 1) : null);
+
+// Fog of war on a map: the host reveals rectangles of the picture, given as fractions of its
+// width and height. Only well-formed areas are passed on.
+export const sanitizeFog = (fog) => {
+  if (!fog || typeof fog !== 'object' || fog.enabled !== true) return { enabled: false, revealed: [] };
+
+  const revealed = [];
+  for (const area of Array.isArray(fog.revealed) ? fog.revealed : []) {
+    if (revealed.length >= MAX_FOG_AREAS) break;
+    const x = fraction(area?.x);
+    const y = fraction(area?.y);
+    const w = fraction(area?.w);
+    const h = fraction(area?.h);
+    if (x === null || y === null || w === null || h === null || w === 0 || h === 0) continue;
+    revealed.push({ x, y, w: Math.min(w, 1 - x), h: Math.min(h, 1 - y) });
+  }
+  return { enabled: true, revealed };
+};
+
 // What players see of the scenes (images are addresses of files, see image.service.js)
 const summarizeScenesForPlayer = (config, { withPositions }) =>
   filterScenesForPlayer(config?.scenes).map((scene) => ({
@@ -57,6 +81,7 @@ const summarizeScenesForPlayer = (config, { withPositions }) =>
       isSelected: subscene.isSelected,
       isMap: subscene.isMap,
       resource: typeof subscene.resource === 'string' ? subscene.resource : '',
+      fog: sanitizeFog(subscene.fog),
       ...(withPositions ? { playerPositions: subscene.playerPositions || [] } : {})
     }))
   }));

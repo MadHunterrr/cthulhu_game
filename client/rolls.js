@@ -62,6 +62,56 @@ function sanityLossText(loss) {
   return `; ${text}${loss.maximum ? ` ${i18n.t('dice.lossMaximum')}` : ''}`;
 }
 
+// The conditions a roll brought, in the interface's language: ", major wound, dying"
+const conditionsText = (added) => (Array.isArray(added) && added.length
+  ? `, ${added.map((name) => i18n.t(`conditions.${name}`)).join(', ')}`
+  : '');
+
+// What a roll did to a sheet it was applied to (see roll:apply on the server)
+export function appliedText(entry) {
+  const values = { name: entry.name, amount: entry.amount, before: entry.before, after: entry.after };
+  if (entry.kind === 'sanity') {
+    const check = entry.insanityCheck
+      ? `, ${i18n.t('dice.insanityCheck', { value: entry.insanityCheck.value, roll: entry.insanityCheck.roll, level: levelText(entry.insanityCheck.level) })}`
+      : '';
+    return `${i18n.t('dice.appliedSanity', values)}${check}${conditionsText(entry.added)}`;
+  }
+  const armor = entry.armor ? ` ${i18n.t('dice.armorAbsorbed', { armor: entry.armor })}` : '';
+  return `${i18n.t('dice.appliedDamage', values)}${armor}${conditionsText(entry.added)}`;
+}
+
+const appliedList = (details) => (Array.isArray(details?.applied) && details.applied.length
+  ? `; ${details.applied.map(appliedText).join('; ')}`
+  : '');
+
+// "(Luck −12, was: Failure)", after a check Luck was spent on
+const luckText = (details) => (details.luckSpent
+  ? ` (${i18n.t('dice.luckSpentText', { cost: details.luckSpent, level: levelText(details.levelBefore) })})`
+  : '');
+
+// The development phase: the skills that improved, Sanity and Luck gained
+function developmentText(details) {
+  const skills = Array.isArray(details.skills) ? details.skills : [];
+  const improved = skills.filter((skill) => skill.gain > 0)
+    .map((skill) => `${checkLabel({ kind: 'skill', label: skill.label })} ${skill.from}→${skill.to}`);
+  const parts = [improved.length ? improved.join(', ') : i18n.t('dice.noImprovement', { count: skills.length })];
+  if (details.sanityGain > 0) parts.push(i18n.t('dice.sanityGained', { gain: details.sanityGain }));
+  if (details.luck) {
+    parts.push(details.luck.gain > 0
+      ? i18n.t('dice.luckRecovered', { from: details.luck.from, to: details.luck.to })
+      : i18n.t('dice.luckNotRecovered', { roll: details.luck.roll }));
+  }
+  return parts.join('; ');
+}
+
+// One side of an opposed check: "Ada (Charm 50 → 23, Hard success)"
+const opposedSide = (side) => `${side.name} (${checkLabel(side)} ${side.value} → ${side.roll}, ${levelText(side.level)})`;
+
+function opposedWinnerText(details) {
+  const winner = details.winner === 0 || details.winner === 1 ? details.sides?.[details.winner] : null;
+  return winner ? i18n.t('dice.opposedWinner', { name: winner.name }) : i18n.t('dice.opposedNoWinner');
+}
+
 // { text, short }: the line for the results list, and the overlay's shorter one
 export function describeRoll(data) {
   const who = data.details?.characterName && data.details.characterName !== data.username
@@ -71,23 +121,42 @@ export function describeRoll(data) {
 
   if (data.diceType === 'check' && data.details) {
     const details = data.details;
-    const label = `${checkLabel(details)} ${details.value}`;
+    const pushed = details.pushed ? `${i18n.t('dice.pushedMark')} ` : '';
+    const label = `${pushed}${checkLabel(details)} ${details.value}`;
     const level = levelText(data.resultType);
-    const text = `${hidden}${who}: ${label}${checkCandidates(details)} → ${data.result} — ${level}${sanityLossText(details.loss)}`;
+    const text = `${hidden}${who}: ${label}${checkCandidates(details)} → ${data.result} — ${level}` +
+      `${luckText(details)}${sanityLossText(details.loss)}${appliedList(details)}`;
     const short = `${who}: ${label} → ${data.result}, ${level}`;
     return { text, short };
+  }
+
+  if (data.diceType === 'opposed' && data.details) {
+    const sides = Array.isArray(data.details.sides) ? data.details.sides : [];
+    const winner = opposedWinnerText(data.details);
+    return {
+      text: `${hidden}${i18n.t('dice.opposed')}: ${sides.map(opposedSide).join(' — ')}. ${winner}`,
+      short: `${i18n.t('dice.opposed')}: ${winner}`
+    };
+  }
+
+  if (data.diceType === 'development' && data.details) {
+    const name = data.details.characterName || data.username;
+    return {
+      text: `${name}: ${i18n.t('dice.development')} — ${developmentText(data.details)}`,
+      short: `${name}: ${i18n.t('dice.development')}`
+    };
   }
 
   if (data.diceType === 'expression' && data.details) {
     const expression = localizeDice(data.details.expression);
     const breakdown = expressionBreakdown(data.details);
-    const text = `${hidden}${who} ${i18n.t('room.diceRolled')} ${expression}: ${data.result} (${breakdown})`;
+    const text = `${hidden}${who} ${i18n.t('room.diceRolled')} ${expression}: ${data.result} (${breakdown})${appliedList(data.details)}`;
     return { text, short: `${who}: ${expression} = ${data.result}` };
   }
 
   const dice = localizeDice(`${String(data.diceType).replace(/^d/, '1d')}`).replace(/^1/, '');
   return {
-    text: `${hidden}${who} ${i18n.t('room.diceRolled')} ${dice}: ${data.result}`,
+    text: `${hidden}${who} ${i18n.t('room.diceRolled')} ${dice}: ${data.result}${appliedList(data.details)}`,
     short: `${who}: ${dice} = ${data.result}`
   };
 }

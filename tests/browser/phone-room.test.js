@@ -71,6 +71,8 @@ try {
     const nameField = await host.$eval('#display-name-input', el => Math.round(el.getBoundingClientRect().width));
     check(`M${width}n host: the display name field keeps room to type in`, nameField >= 150, `width ${nameField}`);
     check(`M${width}b host: the buttons sit below the room's name`, view.buttons.every(b => b.top >= view.title.bottom - 1), JSON.stringify({ title: view.title, tops: view.buttons.map(b => b.top) }));
+    const canvas = await host.$eval('#scene-canvas', el => { const r = el.getBoundingClientRect(); return { left: Math.round(r.left), right: Math.round(r.right), width: Math.round(r.width) }; });
+    check(`M${width}s host: the scene picture gets most of the screen's width, the subscenes above it`, canvas.width >= width / 2 && canvas.right <= width, JSON.stringify(canvas));
 
     await click(host, '#toggle-editor-btn');
     await sleep(300);

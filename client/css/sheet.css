@@ -1,0 +1,1338 @@
+/* Character sheets (player cards). The style sheets load in the order index.html lists them. */
+
+/* Characters Area */
+.characters-area {
+  display: flex;
+  flex-wrap: wrap; /* the card goes under the list when the area is narrow, see "Player cards on narrow screens" */
+  height: 100%;
+  gap: 20px;
+  padding: 20px;
+  overflow: hidden;
+  container: cards / inline-size;
+}
+
+.character-list-sidebar {
+  width: 250px;
+  background: #1a1a1a;
+  border-radius: 8px;
+  padding: 15px;
+  overflow-y: auto;
+}
+
+.character-list-sidebar h3 {
+  margin: 0 0 15px 0;
+  font-size: 16px;
+  color: #ccc;
+}
+
+.character-list-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  background: #0a0a0a;
+  border-radius: 6px;
+  margin-bottom: 10px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.character-list-item:hover {
+  background: #252525;
+}
+
+.character-list-item.active {
+  background: #2a0000;
+  border: 1px solid #8b0000;
+}
+
+.character-avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  overflow: hidden;
+  background: #333;
+}
+
+.character-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.avatar-placeholder {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 24px;
+}
+
+.character-info {
+  flex: 1;
+}
+
+.character-name {
+  font-weight: 600;
+  color: #fff;
+  font-size: 14px;
+}
+
+.character-occupation {
+  font-size: 12px;
+  color: #888;
+}
+
+.character-sheet-container {
+  flex: 1;
+  background: #1a1a1a;
+  border-radius: 8px;
+  padding: 20px;
+  overflow-y: auto;
+  container: sheet / inline-size; /* the card's sections fit the width it really gets */
+}
+
+.character-sheet {
+  max-width: 1000px;
+  margin: 0 auto;
+}
+
+.character-header {
+  display: flex;
+  gap: 20px;
+  margin-bottom: 30px;
+  padding-bottom: 20px;
+  border-bottom: 2px solid #333;
+}
+
+.portrait-upload {
+  flex-shrink: 0;
+}
+
+.character-portrait {
+  width: 150px;
+  height: 150px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 2px solid #444;
+}
+
+.portrait-placeholder {
+  width: 150px;
+  height: 150px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 60px;
+  background: #0a0a0a;
+  border-radius: 8px;
+  border: 2px solid #444;
+}
+
+.upload-portrait-btn {
+  margin-top: 10px;
+  width: 100%;
+  padding: 8px;
+  background: #444;
+  color: #fff;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.upload-portrait-btn:hover {
+  background: #555;
+}
+
+.character-basic-info {
+  flex: 1;
+}
+
+.char-name-input {
+  width: 100%;
+  padding: 10px;
+  font-size: 24px;
+  font-weight: bold;
+  background: #0a0a0a;
+  color: #fff;
+  border: 2px solid #444;
+  border-radius: 6px;
+  margin-bottom: 15px;
+}
+
+.char-info-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+
+.char-field label {
+  display: block;
+  font-size: 12px;
+  color: #888;
+  margin-bottom: 5px;
+}
+
+.char-field input {
+  width: 100%;
+  padding: 8px;
+  background: #0a0a0a;
+  color: #fff;
+  border: 1px solid #444;
+  border-radius: 4px;
+}
+
+.character-body {
+  display: flex;
+  flex-direction: column;
+  gap: 30px;
+}
+
+.collapseable-header {
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 0.2s;
+}
+
+.collapseable-header:hover {
+  background-color: #0a0a0a;
+}
+
+.collapse-icon {
+  display: inline-block;
+  margin-right: 8px;
+  font-size: 14px;
+  transition: transform 0.2s;
+}
+
+.collapseable-content {
+  transition: opacity 0.2s;
+}
+
+.characteristics-section h3,
+.derived-section h3,
+.skills-section h3 {
+  margin: 0 0 15px 0;
+  font-size: 18px;
+  color: #8b0000;
+  border-bottom: 1px solid #333;
+  padding-bottom: 10px;
+}
+
+.characteristics-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 15px;
+}
+
+.characteristic-item {
+  background: #0a0a0a;
+  padding: 10px 15px;
+  border-radius: 6px;
+  border: 1px solid #333;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.characteristic-item label,
+.characteristic-item .roll-btn {
+  display: block;
+  font-size: 13px;
+  color: #888;
+  font-weight: 600;
+  min-width: 50px;
+  flex-shrink: 0;
+}
+
+.characteristic-item input {
+  width: 60px;
+  padding: 6px;
+  font-size: 16px;
+  font-weight: bold;
+  text-align: center;
+  background: #1a1a1a;
+  color: #fff;
+  border: 2px solid #444;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+
+.characteristic-item input[readonly] {
+  background: #0a0a0a;
+  color: #888;
+  cursor: not-allowed;
+  border-color: #333;
+}
+
+/* Two equal columns that never grow past the card, whatever the length of the texts */
+.derived-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 15px;
+}
+
+/* What does not fit beside the values (the starting sanity note) goes to the next line */
+.derived-item {
+  background: #0a0a0a;
+  padding: 10px 15px;
+  border-radius: 6px;
+  border: 1px solid #333;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.derived-item label,
+.derived-item .roll-btn {
+  font-size: 13px;
+  color: #888;
+  font-weight: 600;
+  min-width: 100px;
+  flex-shrink: 0;
+}
+
+.derived-item input {
+  width: 60px;
+  padding: 6px;
+  font-size: 16px;
+  font-weight: bold;
+  text-align: center;
+  background: #1a1a1a;
+  color: #fff;
+  border: 2px solid #444;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+
+.derived-item input[readonly] {
+  background: #0a0a0a;
+  color: #888;
+  cursor: not-allowed;
+  border-color: #333;
+}
+
+.derived-item span {
+  color: #888;
+  font-size: 14px;
+  flex-shrink: 0;
+}
+
+.derived-note {
+  font-size: 11px;
+  color: #666;
+  margin-left: 5px;
+}
+
+.skills-list {
+  column-count: 2;
+  column-gap: 10px;
+}
+
+.skill-item {
+  break-inside: avoid;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  background: #0a0a0a;
+  border-radius: 4px;
+  border: 1px solid #333;
+  flex-wrap: wrap;
+  overflow: hidden;
+}
+
+.skill-item input[type="checkbox"] {
+  flex-shrink: 0;
+}
+
+.skill-item > label,
+.skill-item > .roll-btn {
+  flex: 1;
+  min-width: 150px;
+}
+
+.skill-values {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+.skill-values label {
+  font-size: 12px;
+  color: #888;
+  margin: 0;
+}
+
+.skill-values input[type="number"] {
+  width: 45px;
+  padding: 4px 6px;
+  background: #1a1a1a;
+  border: 1px solid #333;
+  color: #fff;
+  border-radius: 2px;
+  font-size: 13px;
+  flex-shrink: 0;
+}
+
+.skill-values input[readonly] {
+  background: #0a0a0a;
+  color: #888;
+  cursor: not-allowed;
+}
+
+.skill-specialty {
+  min-width: 120px;
+  max-width: 180px;
+  flex: 1;
+  padding: 4px 6px;
+  font-size: 13px;
+}
+
+.skill-array-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.skill-array-item > label {
+  flex: 0 0 auto; /* the skill's name keeps its width: the specialty field beside it would cover it */
+  white-space: nowrap;
+  font-size: 13px;
+  min-width: 0;
+}
+
+.skill-checkbox-group {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.remove-skill-btn {
+  padding: 2px 6px;
+  background: #8b0000;
+  color: #fff;
+  border: 1px solid #660000;
+  border-radius: 3px;
+  font-size: 14px;
+  cursor: pointer;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.remove-skill-btn:hover {
+  background: #a00000;
+}
+
+/* A skill with specialties (Fighting, Art/Craft…): its rows and the button for one more stay
+   together in one column */
+.skill-array-group {
+  break-inside: avoid;
+  margin-bottom: 10px;
+}
+
+/* Quieter than a section's own "add" buttons: there is one under each such skill */
+.add-skill-btn {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  padding: 6px 10px;
+  background: transparent;
+  color: #b0b0b0;
+  border: 1px dashed #555;
+  border-radius: 4px;
+  font-size: 13px;
+  text-align: center;
+  cursor: pointer;
+}
+
+.add-skill-btn:hover,
+.add-skill-btn:focus-visible {
+  color: #fff;
+  border-color: #8b0000;
+  background: rgba(139, 0, 0, 0.15);
+}
+
+.combat-section h3 {
+  margin: 0 0 15px 0;
+  font-size: 18px;
+  color: #8b0000;
+  border-bottom: 1px solid #333;
+  padding-bottom: 10px;
+}
+
+.combat-content {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.combat-weapons h4 {
+  margin: 0 0 10px 0;
+  font-size: 14px;
+  color: #888;
+  font-weight: 600;
+}
+
+.weapon-header {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr 0.8fr 0.7fr 0.5fr 0.6fr 0.7fr 40px;
+  gap: 8px;
+  padding: 8px 10px;
+  margin-bottom: 5px;
+}
+
+.weapon-header span {
+  font-size: 11px;
+  color: #888;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.weapon-item {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr 0.8fr 0.7fr 0.5fr 0.6fr 0.7fr 40px;
+  gap: 8px;
+  padding: 10px;
+  background: #0a0a0a;
+  border-radius: 4px;
+  border: 1px solid #333;
+  margin-bottom: 10px;
+}
+
+.weapon-item input {
+  padding: 6px;
+  background: #1a1a1a;
+  color: #fff;
+  border: 1px solid #444;
+  border-radius: 4px;
+  font-size: 12px;
+  min-width: 0;
+}
+
+.remove-weapon-btn {
+  padding: 4px 8px;
+  background: #8b0000;
+  color: #fff;
+  border: 1px solid #660000;
+  border-radius: 4px;
+  font-size: 16px;
+  cursor: pointer;
+  line-height: 1;
+}
+
+.remove-weapon-btn:hover {
+  background: #a00000;
+}
+
+.add-weapon-btn {
+  margin-top: 10px;
+  width: 100%;
+  padding: 8px;
+  font-size: 14px;
+}
+
+.combat-armor {
+  display: grid;
+  grid-template-columns: auto 100px auto 1fr;
+  gap: 10px;
+  align-items: center;
+  padding: 10px;
+  background: #0a0a0a;
+  border-radius: 4px;
+  border: 1px solid #333;
+}
+
+.combat-armor label {
+  font-size: 13px;
+  color: #888;
+  font-weight: 600;
+}
+
+.combat-armor input {
+  padding: 8px;
+  background: #1a1a1a;
+  color: #fff;
+  border: 1px solid #444;
+  border-radius: 4px;
+  font-size: 13px;
+}
+
+.backstory-section h3 {
+  margin: 0 0 15px 0;
+  font-size: 18px;
+  color: #8b0000;
+  border-bottom: 1px solid #333;
+  padding-bottom: 10px;
+}
+
+.backstory-content {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+}
+
+.backstory-field {
+  background: #0a0a0a;
+  padding: 15px;
+  border-radius: 6px;
+  border: 1px solid #333;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.backstory-field label {
+  font-size: 13px;
+  color: #888;
+  font-weight: 600;
+  margin-bottom: 5px;
+}
+
+.backstory-field textarea {
+  min-height: 80px;
+  padding: 10px;
+  background: #1a1a1a;
+  color: #fff;
+  border: 1px solid #444;
+  border-radius: 4px;
+  font-size: 13px;
+  font-family: inherit;
+  resize: vertical;
+}
+
+
+.combat-armor {
+  display: grid;
+  grid-template-columns: auto 100px auto 1fr;
+  gap: 10px;
+  align-items: center;
+  padding: 10px;
+  background: #0a0a0a;
+  border-radius: 4px;
+  border: 1px solid #333;
+}
+
+.combat-armor label {
+  font-size: 13px;
+  color: #888;
+  font-weight: 600;
+}
+
+.combat-armor input {
+  padding: 8px;
+  background: #1a1a1a;
+  color: #fff;
+  border: 1px solid #444;
+  border-radius: 4px;
+  font-size: 13px;
+}
+
+.skill-item label,
+.skill-item .roll-btn {
+  font-size: 13px;
+  color: #ccc;
+}
+
+.skill-item input {
+  width: 50px;
+  padding: 5px;
+  text-align: center;
+  background: #1a1a1a;
+  color: #fff;
+  border: 1px solid #444;
+  border-radius: 3px;
+}
+
+.skill-specialty {
+  width: 150px !important;
+  text-align: left !important;
+}
+
+.character-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 10px;
+  margin-bottom: 10px;
+}
+
+.save-character-btn {
+  flex: 1;
+  padding: 10px;
+  font-size: 15px;
+}
+
+.delete-character-btn {
+  flex: 1;
+  padding: 10px;
+  font-size: 15px;
+}
+
+.empty-message {
+  color: #888;
+  text-align: center;
+  padding: 20px;
+}
+
+.add-character-btn {
+  width: 100%;
+  padding: 12px;
+  background: #8b0000;
+  color: #fff;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 600;
+  margin-top: 10px;
+}
+
+.add-character-btn:hover {
+  background: #a00000;
+}
+
+/* Possessions Section */
+.possessions-section h3 {
+  margin: 0 0 15px 0;
+  font-size: 18px;
+  color: #8b0000;
+  border-bottom: 1px solid #333;
+  padding-bottom: 10px;
+}
+
+.possessions-content {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.possessions-field {
+  background: #0a0a0a;
+  padding: 15px;
+  border-radius: 6px;
+  border: 1px solid #333;
+}
+
+.possessions-money {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 15px;
+}
+
+.possession-input-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.possession-input-group label {
+  font-size: 13px;
+  color: #888;
+  font-weight: 600;
+}
+
+.possession-input-group input {
+  padding: 8px;
+  background: #1a1a1a;
+  color: #fff;
+  border: 1px solid #444;
+  border-radius: 4px;
+  font-size: 13px;
+}
+
+.possessions-gear h4 {
+  margin: 0 0 10px 0;
+  font-size: 14px;
+  color: #888;
+  font-weight: 600;
+}
+
+.gear-header {
+  display: grid;
+  grid-template-columns: 2fr 0.5fr 2fr 40px;
+  gap: 8px;
+  padding: 8px 10px;
+  margin-bottom: 5px;
+}
+
+.gear-header span {
+  font-size: 11px;
+  color: #888;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.gear-item {
+  display: grid;
+  grid-template-columns: 2fr 0.5fr 2fr 40px;
+  gap: 8px;
+  padding: 10px;
+  background: #0a0a0a;
+  border-radius: 4px;
+  border: 1px solid #333;
+  margin-bottom: 10px;
+}
+
+.gear-item input {
+  padding: 6px;
+  background: #1a1a1a;
+  color: #fff;
+  border: 1px solid #444;
+  border-radius: 4px;
+  font-size: 12px;
+  min-width: 0;
+}
+
+.remove-gear-btn {
+  padding: 4px 8px;
+  background: #8b0000;
+  color: #fff;
+  border: 1px solid #660000;
+  border-radius: 4px;
+  font-size: 16px;
+  cursor: pointer;
+  line-height: 1;
+}
+
+.remove-gear-btn:hover {
+  background: #a00000;
+}
+
+.add-gear-btn {
+  margin-top: 10px;
+  width: 100%;
+  padding: 8px;
+  font-size: 14px;
+}
+
+.possessions-assets h4 {
+  margin: 0 0 10px 0;
+  font-size: 14px;
+  color: #888;
+  font-weight: 600;
+}
+
+.possessions-assets textarea {
+  width: 100%;
+  min-height: 100px;
+  padding: 10px;
+  background: #0a0a0a;
+  color: #fff;
+  border: 1px solid #333;
+  border-radius: 4px;
+  font-size: 13px;
+  font-family: inherit;
+  resize: vertical;
+}
+
+/* Fellow Investigators Section */
+.investigators-section h3 {
+  margin: 0 0 15px 0;
+  font-size: 18px;
+  color: #8b0000;
+  border-bottom: 1px solid #333;
+  padding-bottom: 10px;
+}
+
+.investigators-content {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.investigator-item {
+  display: grid;
+  grid-template-columns: 1fr 1fr 2fr 40px;
+  gap: 8px;
+  padding: 10px;
+  background: #0a0a0a;
+  border-radius: 4px;
+  border: 1px solid #333;
+}
+
+.investigator-item input,
+.investigator-item textarea {
+  padding: 6px;
+  background: #1a1a1a;
+  color: #fff;
+  border: 1px solid #444;
+  border-radius: 4px;
+  font-size: 12px;
+  min-width: 0;
+}
+
+.investigator-item textarea {
+  min-height: 60px;
+  resize: vertical;
+  font-family: inherit;
+}
+
+.remove-investigator-btn {
+  padding: 4px 8px;
+  background: #8b0000;
+  color: #fff;
+  border: 1px solid #660000;
+  border-radius: 4px;
+  font-size: 16px;
+  cursor: pointer;
+  line-height: 1;
+}
+
+.remove-investigator-btn:hover {
+  background: #a00000;
+}
+
+.add-investigator-btn {
+  margin-top: 10px;
+  width: 100%;
+  padding: 8px;
+  font-size: 14px;
+}
+
+/* Encounters Section */
+.encounters-section h3 {
+  margin: 0 0 15px 0;
+  font-size: 18px;
+  color: #8b0000;
+  border-bottom: 1px solid #333;
+  padding-bottom: 10px;
+}
+
+.encounters-content {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.encounter-item {
+  display: grid;
+  grid-template-columns: 1fr 0.8fr 1fr 0.8fr 40px;
+  gap: 8px;
+  padding: 10px;
+  background: #0a0a0a;
+  border-radius: 4px;
+  border: 1px solid #333;
+  grid-template-areas:
+    "name date location outcome remove"
+    "notes notes notes notes remove";
+}
+
+.encounter-item input:nth-child(1) { grid-area: name; }
+.encounter-item input:nth-child(2) { grid-area: date; }
+.encounter-item input:nth-child(3) { grid-area: location; }
+.encounter-item input:nth-child(4) { grid-area: outcome; }
+.encounter-item textarea { grid-area: notes; }
+.encounter-item button { grid-area: remove; }
+
+.encounter-item input,
+.encounter-item textarea {
+  padding: 6px;
+  background: #1a1a1a;
+  color: #fff;
+  border: 1px solid #444;
+  border-radius: 4px;
+  font-size: 12px;
+  min-width: 0;
+}
+
+.encounter-item textarea {
+  min-height: 60px;
+  resize: vertical;
+  font-family: inherit;
+}
+
+.remove-encounter-btn {
+  padding: 4px 8px;
+  background: #8b0000;
+  color: #fff;
+  border: 1px solid #660000;
+  border-radius: 4px;
+  font-size: 16px;
+  cursor: pointer;
+  line-height: 1;
+  align-self: start;
+}
+
+.remove-encounter-btn:hover {
+  background: #a00000;
+}
+
+.add-encounter-btn {
+  margin-top: 10px;
+  width: 100%;
+  padding: 8px;
+  font-size: 14px;
+}
+
+/* Phobias Section */
+.phobias-section h3 {
+  margin: 0 0 15px 0;
+  font-size: 18px;
+  color: #8b0000;
+  border-bottom: 1px solid #333;
+  padding-bottom: 10px;
+}
+
+.phobias-content {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.phobia-item {
+  display: grid;
+  grid-template-columns: 1fr 40px;
+  gap: 8px;
+  padding: 10px;
+  background: #0a0a0a;
+  border-radius: 4px;
+  border: 1px solid #333;
+}
+
+.phobia-item input {
+  padding: 8px;
+  background: #1a1a1a;
+  color: #fff;
+  border: 1px solid #444;
+  border-radius: 4px;
+  font-size: 13px;
+}
+
+.remove-phobia-btn {
+  padding: 4px 8px;
+  background: #8b0000;
+  color: #fff;
+  border: 1px solid #660000;
+  border-radius: 4px;
+  font-size: 16px;
+  cursor: pointer;
+  line-height: 1;
+}
+
+.remove-phobia-btn:hover {
+  background: #a00000;
+}
+
+.add-phobia-btn {
+  margin-top: 10px;
+  width: 100%;
+  padding: 8px;
+  font-size: 14px;
+}
+
+/* Notes Section */
+.notes-section h3 {
+  margin: 0 0 15px 0;
+  font-size: 18px;
+  color: #8b0000;
+  border-bottom: 1px solid #333;
+  padding-bottom: 10px;
+}
+
+.notes-field {
+  background: #0a0a0a;
+  padding: 15px;
+  border-radius: 6px;
+  border: 1px solid #333;
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+}
+
+.notes-field label {
+  font-size: 13px;
+  color: #888;
+  font-weight: 600;
+  margin-bottom: 5px;
+}
+
+.notes-field textarea {
+  min-height: 120px;
+  padding: 10px;
+  background: #1a1a1a;
+  color: #fff;
+  border: 1px solid #444;
+  border-radius: 4px;
+  font-size: 13px;
+  font-family: inherit;
+  resize: vertical;
+}
+
+/* Player cards on narrow screens.
+   The cards area ("cards") and the card ("sheet") are size containers, so the layout follows
+   the width they really get: on a phone, or in a desktop window where the room's sidebar
+   takes its share. These rules come last so they win over the card's rules above. */
+
+/* Phones: the list and the card sit straight on the room's own padding */
+@media (max-width: 768px) {
+  .characters-area {
+    padding: 0;
+    gap: 12px;
+  }
+
+  .character-list-sidebar,
+  .character-sheet-container {
+    padding: 12px;
+  }
+}
+
+/* A narrow area: the list becomes a row above the card, and the card takes the full width */
+@container cards (max-width: 759px) {
+  .character-list-sidebar {
+    flex: 1 1 100%;
+    width: auto;
+    min-width: 0;
+  }
+
+  .character-list-sidebar h3 {
+    margin-bottom: 10px;
+  }
+
+  #character-list {
+    display: flex;
+    gap: 8px;
+    overflow-x: auto;
+  }
+
+  #character-list .character-list-item {
+    flex: 0 0 auto;
+    max-width: 220px;
+    margin-bottom: 0;
+  }
+
+  #character-list .character-info {
+    min-width: 0;
+  }
+
+  #character-list .character-name,
+  #character-list .character-occupation {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  #character-list .empty-message {
+    flex: 1 1 auto;
+    padding: 10px;
+    text-align: left;
+  }
+
+  #character-list .add-character-btn {
+    flex: 0 0 auto;
+    width: auto;
+    margin-top: 0;
+    white-space: nowrap;
+  }
+
+  .character-sheet-container {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+}
+
+/* A card narrower than its desktop layout */
+@container sheet (max-width: 599px) {
+  /* Characteristics: two columns while they fit, then one */
+  .characteristics-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr));
+    gap: 10px;
+  }
+
+  .characteristic-item {
+    padding: 8px 10px;
+    gap: 6px;
+  }
+
+  /* The three values share what the name leaves */
+  .characteristic-item label,
+  .characteristic-item .roll-btn {
+    min-width: 36px;
+  }
+
+  .characteristic-item input {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
+    max-width: 60px;
+  }
+
+  .derived-grid {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  /* Weapons keep their table and scroll sideways, so each value stays under its heading */
+  .weapon-table {
+    overflow-x: auto;
+  }
+
+  .weapon-header,
+  .weapon-item {
+    min-width: 560px;
+  }
+}
+
+/* A phone-wide card */
+@container sheet (max-width: 479px) {
+  .sheet-remote-notice {
+    flex-wrap: wrap;
+  }
+
+  /* Portrait above the name and details */
+  .character-header {
+    flex-direction: column;
+    gap: 15px;
+  }
+
+  .portrait-upload {
+    align-self: center;
+  }
+
+  .skills-list {
+    column-count: 1;
+  }
+
+  /* Skills with a specialty: the specialty field takes what the skill's name leaves */
+  .skill-specialty {
+    flex: 1 1 120px;
+    width: auto !important;
+    min-width: 0;
+    max-width: none;
+  }
+
+  .combat-armor {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .combat-armor input {
+    min-width: 0;
+  }
+
+  /* Gear: the item and its quantity on one row, the notes under them */
+  .gear-header,
+  .gear-item {
+    grid-template-columns: minmax(0, 1fr) 60px 40px;
+    grid-template-areas:
+      "item quantity remove"
+      "notes notes remove";
+  }
+
+  .gear-header span:nth-child(1),
+  .gear-item input:nth-child(1) { grid-area: item; }
+  .gear-header span:nth-child(2),
+  .gear-item input:nth-child(2) { grid-area: quantity; }
+  .gear-header span:nth-child(3),
+  .gear-item input:nth-child(3) { grid-area: notes; }
+  .gear-header span:nth-child(4),
+  .gear-item button { grid-area: remove; align-self: start; }
+
+  /* Fellow investigators: one field per row */
+  .investigator-item {
+    grid-template-columns: minmax(0, 1fr) 40px;
+    grid-template-areas:
+      "name remove"
+      "relationship remove"
+      "notes remove";
+  }
+
+  .investigator-item input:nth-child(1) { grid-area: name; }
+  .investigator-item input:nth-child(2) { grid-area: relationship; }
+  .investigator-item textarea { grid-area: notes; }
+  .investigator-item button { grid-area: remove; align-self: start; }
+
+  /* Encounters: two fields per row, the notes under them */
+  .encounter-item {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 40px;
+    grid-template-areas:
+      "name date remove"
+      "location outcome remove"
+      "notes notes remove";
+  }
+}
+
+/* The narrowest cards */
+@container sheet (max-width: 379px) {
+  .char-name-input {
+    font-size: 20px;
+  }
+
+  .char-info-grid,
+  .possessions-money {
+    grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  }
+
+  .derived-item {
+    padding: 8px 10px;
+    gap: 6px;
+  }
+
+  /* Derived values: the name above, the values under it */
+  .derived-item label,
+  .derived-item .roll-btn {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+}
+
+/* Rolls from the card: a name that rolls its check looks like the name, underlined.
+   Its size and colour come from the rules of its place (.characteristic-item .roll-btn…) */
+.roll-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+}
+
+.roll-btn:hover,
+.roll-btn:focus-visible {
+  color: #d4af37;
+  text-decoration-style: solid;
+}
+
+.weapon-damage {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+}
+
+.weapon-damage input {
+  flex: 1 1 auto;
+  width: 100%;
+}
+
+.roll-damage-btn {
+  flex: 0 0 auto;
+  padding: 2px 6px;
+  background: #1a1a1a;
+  border: 1px solid #444;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.roll-damage-btn:hover {
+  border-color: #d4af37;
+}
+
+.derived-hint {
+  grid-column: 1 / -1;
+  font-size: 12px;
+  color: #777;
+}

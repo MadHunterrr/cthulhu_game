@@ -1,6 +1,7 @@
 import { api } from './api.js';
 import { i18n } from './i18n.js';
 import { showMessage, confirmDialog, promptDialog } from './dialogs.js';
+import { exportWorldArchive, importArchiveFile } from './archives.js';
 
 const MAX_WORLD_NAME_LENGTH = 100;
 
@@ -78,6 +79,12 @@ export class WorldManager {
           <button class="btn-small" data-action="rename" data-world-id="${world.id}">
             ${i18n.t('worlds.rename')}
           </button>
+          <button class="btn-small" data-action="export" data-world-id="${world.id}" title="${this.escapeHtml(i18n.t('archives.exportWorldTitle'))}">
+            ${i18n.t('archives.export')}
+          </button>
+          <button class="btn-small" data-action="import" data-world-id="${world.id}" title="${this.escapeHtml(i18n.t('archives.importIntoWorldTitle'))}">
+            ${i18n.t('archives.importHere')}
+          </button>
           <button class="btn-small btn-danger" data-action="delete" data-world-id="${world.id}">
             ${i18n.t('worlds.delete')}
           </button>
@@ -112,8 +119,24 @@ export class WorldManager {
         case 'delete':
           await this.deleteWorld(worldId);
           break;
+        case 'export': {
+          const world = this.worlds.find(w => w.id === worldId);
+          if (world) await exportWorldArchive(world);
+          break;
+        }
+        case 'import':
+          await this.importArchive(worldId);
+          break;
       }
     });
+  }
+
+  // An archive file imported into the world worldId, or as it is (null): see archives.js
+  async importArchive(worldId = null) {
+    const result = await importArchiveFile(worldId);
+    if (!result) return;
+    await this.loadWorlds();
+    document.dispatchEvent(new CustomEvent('worldsChanged'));
   }
 
   async createWorld() {

@@ -1,0 +1,702 @@
+/* What the room offers beyond scenes and sheets: actions on rolls, the party, the fight, the
+   chat, handouts, opposed rolls, fog of war, archives, forgotten passwords and printing.
+   Loaded after the other style sheets. */
+
+/* Keyboard focus: a clear ring on every control (mouse clicks show none) */
+:focus-visible {
+  outline: 2px solid #d4af37;
+  outline-offset: 2px;
+}
+
+/* Text for screen readers only */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* A panel's title with a button beside it */
+.panel-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.panel-heading h3 {
+  margin-bottom: 0;
+}
+
+/* Unseen handouts, on their tab */
+.tab-badge {
+  display: inline-block;
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: #8b0000;
+  color: #fff;
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
+}
+
+/* ---------------------------------------------------------------------------
+   Dice results: what can be done with a roll (push, Luck, apply to a sheet)
+   --------------------------------------------------------------------------- */
+
+.roll-text {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.roll-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.roll-action-btn {
+  padding: 2px 8px;
+  background: #2a2a2a;
+  color: #e0e0e0;
+  border: 1px solid #555;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.roll-action-btn:hover {
+  border-color: #d4af37;
+}
+
+.roll-action-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.dialog-hint {
+  font-size: 12px;
+  color: #999;
+}
+
+.roll-dialog-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: #ccc;
+  cursor: pointer;
+}
+
+/* ---------------------------------------------------------------------------
+   The sheet: conditions, the development phase, file actions
+   --------------------------------------------------------------------------- */
+
+.conditions-row {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  padding: 6px 10px 8px;
+  border: 1px solid #444;
+  border-radius: 4px;
+}
+
+.conditions-row legend {
+  padding: 0 4px;
+  font-size: 12px;
+  color: #aaa;
+}
+
+.condition-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.condition-toggle:has(input:checked) {
+  color: #ff9a9a;
+}
+
+.condition-badge {
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: 8px;
+  background: #5a3a00;
+  color: #ffd27f;
+  font-size: 11px;
+  line-height: 18px;
+}
+
+.condition-badge.condition-majorWound,
+.condition-badge.condition-dying {
+  background: #6b0000;
+  color: #ffc0c0;
+}
+
+.condition-badge.condition-dead {
+  background: #333;
+  color: #bbb;
+}
+
+.skills-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.skills-hint {
+  font-size: 12px;
+  color: #888;
+}
+
+.character-file-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 12px;
+}
+
+/* ---------------------------------------------------------------------------
+   The party (the Keeper's)
+   --------------------------------------------------------------------------- */
+
+.party-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.party-row {
+  padding: 6px 8px;
+  background: #0a0a0a;
+  border-radius: 4px;
+}
+
+.party-row.npc {
+  border-left: 2px solid #555;
+}
+
+.party-name {
+  padding: 0;
+  background: none;
+  border: none;
+  color: #e0e0e0;
+  font: inherit;
+  font-weight: bold;
+  text-align: left;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.party-name:hover {
+  color: #d4af37;
+  text-decoration: underline;
+}
+
+.party-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: 12px;
+  color: #bbb;
+}
+
+.party-stat.low {
+  color: #ff7070;
+  font-weight: bold;
+}
+
+.party-conditions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+/* ---------------------------------------------------------------------------
+   The fight
+   --------------------------------------------------------------------------- */
+
+.combat-round {
+  font-size: 12px;
+  color: #aaa;
+}
+
+.combat-order {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 10px;
+}
+
+.combat-fighter {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  background: #0a0a0a;
+  border-left: 3px solid transparent;
+  border-radius: 4px;
+}
+
+.combat-fighter.current {
+  border-left-color: #d4af37;
+  background: rgba(212, 175, 55, 0.12);
+  font-weight: bold;
+}
+
+.combat-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.combat-dex {
+  font-size: 12px;
+  color: #999;
+}
+
+.combat-fighter .icon-btn {
+  font-size: 14px;
+  padding: 2px 4px;
+  color: #e0e0e0;
+}
+
+.combat-readied.active {
+  opacity: 1;
+  color: #d4af37;
+}
+
+.combat-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.combat-start-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+/* ---------------------------------------------------------------------------
+   The chat
+   --------------------------------------------------------------------------- */
+
+.chat-messages {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 260px;
+  overflow-y: auto;
+  margin-bottom: 8px;
+}
+
+.chat-message {
+  padding: 6px 8px;
+  background: #0a0a0a;
+  border-radius: 4px;
+  font-size: 14px;
+}
+
+.chat-message.own {
+  background: #151515;
+}
+
+.chat-message.whisper {
+  border-left: 3px solid #7a5cc0;
+  font-style: italic;
+}
+
+.chat-message-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: #999;
+}
+
+.chat-author {
+  font-weight: bold;
+  color: #d4af37;
+  overflow-wrap: anywhere;
+}
+
+.chat-time {
+  flex: 0 0 auto;
+}
+
+.chat-body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.chat-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.chat-recipient,
+.chat-input-row input {
+  padding: 6px;
+  background: #0a0a0a;
+  color: #e0e0e0;
+  border: 1px solid #444;
+  border-radius: 4px;
+  font-size: 14px;
+}
+
+.chat-input-row {
+  display: flex;
+  gap: 6px;
+}
+
+.chat-input-row input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* ---------------------------------------------------------------------------
+   Handouts
+   --------------------------------------------------------------------------- */
+
+.handouts-area {
+  padding: 20px;
+  border: 1px solid #444;
+  border-radius: 4px;
+  min-width: 0;
+}
+
+.handouts-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.handouts-toolbar h3 {
+  color: #8b0000;
+}
+
+.handouts-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 14px;
+}
+
+.handout-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  background: #0f0f0f;
+  border: 1px solid #333;
+  border-radius: 6px;
+}
+
+.handout-open {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  padding: 0;
+  background: none;
+  border: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.handout-thumb {
+  width: 100%;
+  height: 140px;
+  object-fit: cover;
+  border-radius: 4px;
+  background: #1a1a1a;
+}
+
+.handout-thumb-text {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 48px;
+}
+
+.handout-title {
+  font-weight: bold;
+  color: #d4af37;
+  overflow-wrap: anywhere;
+}
+
+.handout-open:hover .handout-title {
+  text-decoration: underline;
+}
+
+.handout-preview,
+.handout-audience {
+  font-size: 13px;
+  color: #aaa;
+  overflow-wrap: anywhere;
+}
+
+.handout-audience {
+  font-style: italic;
+}
+
+.handout-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: auto;
+}
+
+.handout-view .handout-image {
+  display: block;
+  max-width: 100%;
+  max-height: 60vh;
+  margin: 0 auto 12px;
+  border-radius: 4px;
+}
+
+.handout-view .handout-body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* A handout opened is easier to read in a wider dialog */
+.app-dialog:has(.handout-view),
+.app-dialog:has(.handout-form) {
+  width: min(640px, 100%);
+}
+
+.roll-dialog-field textarea {
+  width: 100%;
+  min-height: 140px;
+  padding: 8px;
+  background: #0a0a0a;
+  color: #e0e0e0;
+  border: 1px solid #444;
+  border-radius: 4px;
+  font: inherit;
+  resize: vertical;
+}
+
+.handout-image-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.handout-image-preview {
+  max-width: 120px;
+  max-height: 90px;
+  border-radius: 4px;
+}
+
+.handout-audience-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 10px 8px;
+  border: 1px solid #444;
+  border-radius: 4px;
+  font-size: 13px;
+}
+
+.handout-recipients {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding-left: 22px;
+}
+
+/* ---------------------------------------------------------------------------
+   Opposed rolls
+   --------------------------------------------------------------------------- */
+
+.opposed-side {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 10px 10px;
+  border: 1px solid #444;
+  border-radius: 4px;
+}
+
+.opposed-side legend {
+  padding: 0 4px;
+  color: #d4af37;
+  font-size: 13px;
+}
+
+/* ---------------------------------------------------------------------------
+   Fog of war (see fogOfWar.js)
+   --------------------------------------------------------------------------- */
+
+.fog-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.fog-cover {
+  fill: #050505;
+}
+
+/* The host sees the map under the fog, a little darker */
+.fog-layer.fog-host .fog-cover {
+  fill: rgba(5, 5, 20, 0.55);
+}
+
+.fog-toolbar {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: calc(100% - 20px);
+  padding: 6px;
+  background: rgba(0, 0, 0, 0.8);
+  border-radius: 6px;
+}
+
+.fog-btn {
+  padding: 4px 10px;
+  background: #444;
+  color: #fff;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.fog-btn:hover {
+  background: #555;
+}
+
+.fog-btn[aria-pressed='true'] {
+  border-color: #d4af37;
+  background: #5a4a10;
+}
+
+.resource-transform-container.fog-drawing,
+.resource-transform-container.fog-drawing * {
+  cursor: crosshair !important;
+}
+
+.fog-selection {
+  position: absolute;
+  pointer-events: none;
+  border: 2px dashed #d4af37;
+}
+
+.fog-selection-reveal {
+  background: rgba(212, 175, 55, 0.15);
+}
+
+.fog-selection-hide {
+  background: rgba(0, 0, 0, 0.5);
+}
+
+/* ---------------------------------------------------------------------------
+   Rooms, worlds and the login page
+   --------------------------------------------------------------------------- */
+
+.room-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.auth-hint {
+  margin-bottom: 12px;
+  font-size: 13px;
+  color: #aaa;
+}
+
+/* ---------------------------------------------------------------------------
+   Printing a sheet: only the sheet, on white paper
+   --------------------------------------------------------------------------- */
+
+@media print {
+  body.printing-sheet {
+    background: #fff;
+    color: #000;
+  }
+
+  body.printing-sheet::before,
+  body.printing-sheet header,
+  body.printing-sheet .room-header,
+  body.printing-sheet .main-tabs,
+  body.printing-sheet .sidebar,
+  body.printing-sheet .character-list-sidebar,
+  body.printing-sheet #message-container,
+  body.printing-sheet .character-file-actions,
+  body.printing-sheet .skills-toolbar,
+  body.printing-sheet .character-actions,
+  body.printing-sheet button {
+    display: none !important;
+  }
+
+  body.printing-sheet #app,
+  body.printing-sheet .room-content,
+  body.printing-sheet .characters-area {
+    display: block;
+    padding: 0;
+    overflow: visible;
+  }
+
+  body.printing-sheet .character-sheet-container {
+    width: 100%;
+    max-width: none;
+    overflow: visible;
+  }
+
+  body.printing-sheet .character-sheet-container *,
+  body.printing-sheet .character-sheet-container input,
+  body.printing-sheet .character-sheet-container textarea,
+  body.printing-sheet .character-sheet-container select {
+    background: transparent !important;
+    color: #000 !important;
+    border-color: #999 !important;
+    box-shadow: none !important;
+  }
+
+  body.printing-sheet .collapseable-content {
+    display: block !important;
+  }
+
+  body.printing-sheet .collapseable-section {
+    break-inside: avoid;
+  }
+}

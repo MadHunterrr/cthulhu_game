@@ -1,6 +1,8 @@
 import express from 'express';
 import * as authService from '../services/auth.service.js';
 import * as imageService from '../services/image.service.js';
+import * as passwordReset from '../services/passwordReset.service.js';
+import { mailEnabled, sendResetLink } from '../services/mail.service.js';
 import { authenticateToken } from '../middleware/auth.middleware.js';
 import { getIO, closeRoomSafe, endUserConnectionsSafe } from '../socket/index.js';
 import { roomChannel } from '../socket/broadcast.js';
@@ -177,6 +179,81 @@ router.put('/password', authenticateToken, async (req, res) => {
     res.json({ message: 'Password changed', token });
   } catch (error) {
     logger.error('Change password error:', error);
+    res.status(HTTP_STATUS.INTERNAL_SERVER_ERROR).json({ error: 'Failed to change the password' });
+  }
+});
+
+// What the login page may offer: a "forgot password" form when mail is set up
+router.get('/options', (req, res) => {
+  res.json({ resetByEmail: mailEnabled() });
+});
+
+// Ask for a password reset letter: { login } (a name or an address). The answer is the same
+// whether or not the account exists, and comes before the letter is sent, so neither its
+// words nor its time tell who has an account.
+router.post('/forgot-password', (req, res) => {
+  if (!mailEnabled()) {
+    return res.status(HTTP_STATUS.NOT_FOUND).json({ error: 'Password reset by email is off' });
+  }
+
+  const login = typeof req.body?.login === 'string' ? req.body.login.trim() : '';
+  if (!login || [...login].length > 254) {
+    return res.status(HTTP_STATUS.BAD_REQUEST).json({ error: 'Enter your username or email' });
+  }
+
+  const address = requestAddress(req);
+  const attempt = limits.resetMail.take(address);
+  if (!attempt.allowed) {
+    logger.warn('Password reset letters limit reached:', { address });
+    return sendTooManyAttempts(res, attempt.retryAfter);
+  }
+
+  res.json({ message: 'If the account exists, a letter is on its way' });
+
+  (async () => {
+    const account = await passwordReset.findAccount(login);
+    if (!account?.email) return;
+    if (!limits.resetMailAccount.take(String(account.id)).allowed) {
+      logger.warn('Password reset letters limit reached for an account:', { userId: account.id });
+      return;
+    }
+    const { token } = await passwordReset.createResetToken(account.id);
+    await sendResetLink(account, passwordReset.resetLink(token));
+  })().catch((error) => logger.error('Password reset letter error:', error));
+});
+
+// Set a new password with a reset link: { token, password }. The link stops working, and every
+// session of the account ends.
+router.post('/reset-password', async (req, res) => {
+  const { token, password } = req.body ?? {};
+
+  const passwordError = authService.checkNewPassword(password);
+  if (passwordError) {
+    return res.status(HTTP_STATUS.BAD_REQUEST).json({ error: passwordError });
+  }
+
+  const address = requestAddress(req);
+  const attempt = limits.resetLink.take(address);
+  if (!attempt.allowed) {
+    logger.warn('Password reset link attempts limit reached:', { address });
+    return sendTooManyAttempts(res, attempt.retryAfter);
+  }
+
+  try {
+    const account = await passwordReset.resetPassword(token, password);
+    if (!account) {
+      return res.status(HTTP_STATUS.BAD_REQUEST).json({
+        error: 'The reset link is wrong, used or expired',
+        code: 'RESET_LINK_INVALID'
+      });
+    }
+
+    limits.resetLink.giveBack(address);
+    await endUserConnectionsSafe(account.userId);
+    res.json({ message: 'Password changed', username: account.username });
+  } catch (error) {
+    limits.resetLink.giveBack(address);
+    logger.error('Password reset error:', error);
     res.status(HTTP_STATUS.INTERNAL_SERVER_ERROR).json({ error: 'Failed to change the password' });
   }
 });

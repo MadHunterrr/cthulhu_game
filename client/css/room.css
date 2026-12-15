@@ -1,0 +1,605 @@
+/* A room: its header, the sidebar panels, dice and their results, toasts, narrow screens. The style sheets load in the order index.html lists them. */
+
+/* Room View */
+#room-view {
+  background: #2a2a2a;
+  padding: 20px;
+  border-radius: 8px;
+}
+
+.room-header {
+  display: flex;
+  flex-wrap: wrap; /* the buttons go below the room's name when they don't fit beside it */
+  row-gap: 15px;
+  justify-content: space-between;
+  align-items: flex-start;
+  margin-bottom: 20px;
+  padding-bottom: 15px;
+  border-bottom: 2px solid #444;
+}
+
+.room-header > div {
+  flex: 1;
+}
+
+.room-key-display {
+  margin-top: 10px;
+  display: flex;
+  flex-wrap: wrap; /* on a phone the host's "New key" goes to the next line */
+  align-items: center;
+  gap: 10px;
+  color: #888;
+  font-size: 14px;
+}
+
+.display-name-control {
+  margin-top: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.display-name-control label {
+  color: #ccc;
+}
+
+.display-name-control input {
+  min-width: 0; /* may shrink on a narrow screen (an input is otherwise as wide as its default size) */
+  padding: 6px 10px;
+  background: #1a1a1a;
+  color: white;
+  border: 1px solid #444;
+  border-radius: 4px;
+  font-size: 14px;
+  flex: 1;
+  max-width: 200px;
+}
+
+.display-name-control input:focus {
+  outline: none;
+  border-color: #8b0000;
+}
+
+.room-key-display code {
+  background: #1a1a1a;
+  padding: 8px 16px;
+  border-radius: 4px;
+  color: #00ff00;
+  font-size: 16px;
+  font-weight: bold;
+  letter-spacing: 2px;
+  border: 1px solid #444;
+}
+
+.icon-btn {
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  font-size: 18px;
+  padding: 5px;
+  opacity: 0.7;
+  transition: opacity 0.2s;
+}
+
+.icon-btn:hover {
+  opacity: 1;
+}
+
+.room-header button {
+  padding: 8px 16px;
+  background: #444;
+  color: white;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.room-header button:hover {
+  background: #555;
+}
+
+.room-content {
+  display: grid;
+  grid-template-columns: 1fr 300px;
+  gap: 20px;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.scene-area {
+  background: #1a1a1a;
+  border: 1px solid #444;
+  border-radius: 4px;
+  padding: 20px;
+  min-width: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+#scene-canvas {
+  min-height: 400px;
+  background: #0a0a0a;
+  border: 2px dashed #444;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.placeholder {
+  color: #666;
+  font-style: italic;
+}
+
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.panel {
+  background: #1a1a1a;
+  border: 1px solid #444;
+  border-radius: 4px;
+  padding: 15px;
+}
+
+.panel h3 {
+  margin-bottom: 15px;
+  color: #8b0000;
+  font-size: 16px;
+}
+
+#participants-list {
+  list-style: none;
+}
+
+#participants-list li {
+  padding: 8px;
+  background: #0a0a0a;
+  margin-bottom: 5px;
+  border-radius: 4px;
+}
+
+.participant-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.participant-name {
+  flex: 1;
+  font-weight: 500;
+}
+
+.participant-role {
+  font-size: 16px;
+  margin-left: 8px;
+}
+
+.role-host {
+  color: #ffd700;
+}
+
+.role-player {
+  color: #4a9eff;
+}
+
+.role-guest {
+  color: #888;
+}
+
+.dice-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 15px;
+}
+
+.dice-buttons {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.dice-btn {
+  padding: 10px 15px;
+  background: #444;
+  color: #e0e0e0;
+  border: 2px solid #666;
+  border-radius: 4px;
+  cursor: pointer;
+  font-weight: bold;
+  font-size: 14px;
+  transition: all 0.2s;
+}
+
+.dice-btn:hover {
+  background: #8b0000;
+  border-color: #a00000;
+  color: white;
+}
+
+.dice-btn:active {
+  background: #a00000;
+  transform: scale(0.98);
+}
+
+.dice-btn.editor-mode {
+  position: relative;
+  padding-right: 25px;
+}
+
+.dice-btn .remove-dice {
+  position: absolute;
+  right: 2px;
+  top: 2px;
+  width: 16px;
+  height: 16px;
+  background: rgba(255, 0, 0, 0.8);
+  color: white;
+  border: none;
+  border-radius: 3px;
+  font-size: 12px;
+  line-height: 12px;
+  cursor: pointer;
+  padding: 0;
+}
+
+.dice-btn .remove-dice:hover {
+  background: rgba(255, 0, 0, 1);
+}
+
+.add-dice-btn {
+  padding: 10px 15px;
+  background: #2a5a2a;
+  color: white;
+  border: 2px solid #3a7a3a;
+  border-radius: 4px;
+  cursor: pointer;
+  font-weight: bold;
+  font-size: 14px;
+}
+
+.add-dice-btn:hover {
+  background: #3a7a3a;
+  border-color: #4a9a4a;
+}
+
+.dice-controls input {
+  padding: 8px;
+  border: 1px solid #444;
+  background: #0a0a0a;
+  color: #e0e0e0;
+  border-radius: 4px;
+}
+
+
+
+#dice-results {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 300px;
+  min-height: 300px;
+  max-height: 300px;
+  overflow-y: auto;
+  margin-bottom: 10px;
+  flex-shrink: 0;
+}
+
+#clear-dice-results-btn {
+  padding: 8px 16px;
+  background: #8b0000;
+  color: white;
+  border: 1px solid #666;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 14px;
+  margin-top: 5px;
+}
+
+#clear-dice-results-btn:hover {
+  background: #a00000;
+  border-color: #888;
+}
+
+.toggle-permission-btn {
+  padding: 10px 16px;
+  background: #444;
+  color: #e0e0e0;
+  border: 2px solid #666;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 14px;
+  margin-bottom: 10px;
+  width: 100%;
+  transition: all 0.2s;
+}
+
+.toggle-permission-btn:hover {
+  background: #555;
+  border-color: #888;
+}
+
+.toggle-permission-btn.active {
+  background: #2a5a2a;
+  border-color: #3a7a3a;
+  color: white;
+}
+
+.toggle-permission-btn.active:hover {
+  background: #3a7a3a;
+  border-color: #4a9a4a;
+}
+
+.roll-result {
+  padding: 8px;
+  background: #0a0a0a;
+  border-left: 3px solid #666;
+  border-radius: 4px;
+  font-size: 14px;
+}
+
+.roll-result.critical_success {
+  border-left-color: #00ff00;
+  background: rgba(0, 255, 0, 0.1);
+}
+
+.roll-result.success {
+  border-left-color: #90ee90;
+  background: rgba(144, 238, 144, 0.1);
+}
+
+.roll-result.failure {
+  border-left-color: #ff6666;
+  background: rgba(255, 102, 102, 0.1);
+}
+
+.roll-result.critical_failure {
+  border-left-color: #ff0000;
+  background: rgba(255, 0, 0, 0.1);
+}
+
+.roll-result.extreme_success {
+  border-left-color: #40e040;
+  background: rgba(64, 224, 64, 0.1);
+}
+
+.roll-result.hard_success {
+  border-left-color: #70e870;
+  background: rgba(112, 232, 112, 0.1);
+}
+
+/* A hidden roll: only the Keeper sees it */
+.roll-result.hidden-roll {
+  border-style: dashed;
+  border-width: 1px 1px 1px 3px;
+  border-color: #555;
+  opacity: 0.85;
+}
+
+/* Several dice and numbers at once: 3d6×5, 2d6+6 */
+.dice-expression {
+  display: flex;
+  gap: 6px;
+}
+
+.dice-expression input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid #444;
+  background: #0a0a0a;
+  color: #e0e0e0;
+  border-radius: 4px;
+  font-size: 14px;
+}
+
+.dice-expression input:disabled,
+.dice-expression button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.hidden-roll-control {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: #bbb;
+  cursor: pointer;
+}
+
+.hidden-roll-control.hidden {
+  display: none;
+}
+
+/* Dice Roll Animation Overlay */
+.dice-roll-overlay {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 9999;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.2s ease-in-out;
+}
+
+.dice-roll-overlay.hidden {
+  display: none;
+}
+
+.dice-roll-overlay.show {
+  display: block;
+  opacity: 1;
+  animation: dicePopIn 0.3s ease-out;
+}
+
+.dice-animation {
+  background: rgba(0, 0, 0, 0.5);
+  border: 1px solid rgba(212, 175, 55, 0.3);
+  border-radius: 15px;
+  padding: 30px 50px;
+  text-align: center;
+  box-shadow: 0 0 20px rgba(212, 175, 55, 0.2);
+}
+
+.dice-icon {
+  font-size: 80px;
+  margin-bottom: 15px;
+}
+
+.dice-roll-overlay.show .dice-icon {
+  animation: diceRoll 0.3s ease-in-out;
+}
+
+.dice-result-text {
+  font-size: 24px;
+  font-weight: bold;
+  color: #d4af37;
+  text-shadow: 0 0 10px rgba(212, 175, 55, 0.5);
+}
+
+@keyframes dicePopIn {
+  0% {
+    transform: translate(-50%, -50%) scale(0.5);
+    opacity: 0;
+  }
+  50% {
+    transform: translate(-50%, -50%) scale(1.1);
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes diceRoll {
+  0%, 100% {
+    transform: rotate(0deg);
+  }
+  25% {
+    transform: rotate(-15deg);
+  }
+  75% {
+    transform: rotate(15deg);
+  }
+}
+
+/* Messages */
+/* Toasts sit over the page's top-right buttons, so they never stand in their way (see
+   showMessage in main.js): with a mouse, clicks go through them, and one under the pointer
+   turns see-through; on a touch screen, a tap closes one (see dialogs.js). */
+#message-container {
+  position: fixed;
+  top: 20px;
+  right: 20px;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: min(400px, calc(100vw - 40px));
+  pointer-events: none;
+}
+
+.message {
+  padding: 15px 20px;
+  border-radius: 4px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+  animation: slideIn 0.3s ease;
+  overflow-wrap: anywhere;
+  pointer-events: auto;
+  cursor: pointer;
+  transition: opacity 0.15s ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .message {
+    pointer-events: none;
+    cursor: default;
+  }
+}
+
+.message.see-through {
+  opacity: 0.12;
+}
+
+.message.success {
+  background: #00ff00;
+  color: #000;
+}
+
+.message.error {
+  background: #ff0000;
+  color: #fff;
+}
+
+.message.info {
+  background: #444;
+  color: #fff;
+}
+
+@keyframes slideIn {
+  from {
+    transform: translateX(100%);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+/* Responsive */
+@media (max-width: 768px) {
+  /* minmax(0, ...): the column is the screen's width, not the width of its widest content */
+  .room-content {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sidebar {
+    order: -1;
+  }
+
+  /* The room's name, key and display name: a row of their own, shrinking to the screen's width */
+  .room-header > div:first-child {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  #room-name {
+    overflow-wrap: anywhere;
+  }
+
+  /* Display name: the label above, so the field keeps room to type in */
+  .display-name-control {
+    flex-wrap: wrap;
+  }
+
+  .display-name-control label {
+    flex: 1 1 100%;
+  }
+
+  /* The room's buttons get a row of their own, shared out across the screen's width
+     (".room-header >" outweighs the ".room-header > div" rule) */
+  .room-header > .room-header-actions {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+  }
+
+  .room-header-actions button {
+    flex: 1 1 auto;
+  }
+
+  /* New room: name, world and button one under another */
+  .room-controls {
+    flex-wrap: wrap;
+  }
+
+  .room-controls > * {
+    flex: 1 1 100%;
+  }
+}

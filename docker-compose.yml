@@ -35,6 +35,16 @@ services:
       TRUST_PROXY: ${TRUST_PROXY:-1}
       CLIENT_URL: ${CLIENT_URL:-}
       LOG_LEVEL: ${LOG_LEVEL:-info}
+      # The site's address, for password reset links (see docs/deployment.md)
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      PASSWORD_RESET_TTL_MINUTES: ${PASSWORD_RESET_TTL_MINUTES:-60}
+      # Mail for reset links people ask for themselves; off while SMTP_HOST is empty
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:-}
     ports:
       # Only this machine (nginx) reaches the game; for a game without nginx, see docs/deployment.md
       - "127.0.0.1:${APP_PORT:-3000}:3000"

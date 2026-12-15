@@ -3,6 +3,9 @@ import { logger } from '../utils/logger.js';
 import { verifyToken, isGuestPayload, TOKEN_INVALID } from '../utils/tokens.js';
 import { SOCKET_EVENTS } from '../utils/constants.js';
 import * as socketHandlers from './handlers.js';
+import * as rollHandlers from './rolls.handlers.js';
+import * as combatHandlers from './combat.handlers.js';
+import * as chatHandlers from './chat.handlers.js';
 import { createEventBudget } from '../utils/rateLimit.js';
 import { tokenStands } from '../services/session.service.js';
 
@@ -12,6 +15,11 @@ let ioInstance = null;
 // the server work, and some reach everyone in the room: dice are also kept in the database.
 const EVENT_RATES = {
   'dice:roll': { burst: 10, perSecond: 1 },
+  'roll:spendLuck': { burst: 5, perSecond: 0.5 },
+  'roll:apply': { burst: 10, perSecond: 1 },
+  'character:develop': { burst: 5, perSecond: 0.2 },
+  'party:newDay': { burst: 3, perSecond: 0.1 },
+  'chat:send': { burst: 10, perSecond: 1 },
   // The host moving every token at once sends one per token
   'player:positionUpdate': { burst: 40, perSecond: 10 },
   'user:updateName': { burst: 5, perSecond: 0.2 }
@@ -154,9 +162,18 @@ export const initializeSocket = (httpServer) => {
     socket.on(SOCKET_EVENTS.SCENE_LIST_UPDATE, (data) => socketHandlers.handleSceneListUpdate(socket, io, data));
 
     // Dice rolling
-    socket.on(SOCKET_EVENTS.ROLL_DICE, (data) => socketHandlers.handleRollDice(socket, io, data));
+    socket.on(SOCKET_EVENTS.ROLL_DICE, (data) => rollHandlers.handleRollDice(socket, io, data));
+    socket.on(SOCKET_EVENTS.SPEND_LUCK, (data) => rollHandlers.handleSpendLuck(socket, io, data));
+    socket.on(SOCKET_EVENTS.APPLY_ROLL, (data) => rollHandlers.handleApplyRoll(socket, io, data));
+    socket.on(SOCKET_EVENTS.DEVELOP_CHARACTER, (data) => rollHandlers.handleDevelopCharacter(socket, io, data));
+    socket.on(SOCKET_EVENTS.NEW_DAY, (data) => rollHandlers.handleNewDay(socket, io, data));
     socket.on(SOCKET_EVENTS.CLEAR_DICE_RESULTS, (data) => socketHandlers.handleClearDiceResults(socket, io, data));
     socket.on(SOCKET_EVENTS.TOGGLE_DICE_PERMISSION, (data) => socketHandlers.handleToggleDicePermission(socket, io, data));
+
+    // Fights and the chat
+    socket.on(SOCKET_EVENTS.COMBAT_UPDATE, (data) => combatHandlers.handleCombatUpdate(socket, io, data));
+    socket.on(SOCKET_EVENTS.CHAT_SEND, (data) => chatHandlers.handleChatSend(socket, io, data));
+    socket.on('chat:clear', (data) => chatHandlers.handleChatClear(socket, io, data));
 
     // Update display name
     socket.on('user:updateName', (data) => socketHandlers.handleUpdateDisplayName(socket, io, data));
@@ -169,8 +186,6 @@ export const initializeSocket = (httpServer) => {
 
     // Disconnect
     socket.on(SOCKET_EVENTS.DISCONNECT, () => socketHandlers.handleDisconnect(socket, io));
-
-    // TODO: Add handlers for token movement, chat messages, etc.
   });
 
   ioInstance = io;

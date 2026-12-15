@@ -3,19 +3,17 @@ import { api } from './api.js';
 import { i18n } from './i18n.js';
 import { socket as socketClient } from './socket.js';
 import { escapeHtml as esc, safeImageUrl, ROOM_IMAGE_TYPES, isRoomImageType, uploadErrorMessage } from './utils.js';
-import { showMessage, confirmDialog, promptDialog, noticeDialog, openDialog } from './dialogs.js';
+import { showMessage, confirmDialog, promptDialog, noticeDialog } from './dialogs.js';
 import { sheetTerm, skillKey } from './sheetTerms.js';
-import { checkLabel, hiddenRollChosen, localizeDice } from './rolls.js';
-import { derivedValues, normalizeDamageBonus, expandDamageBonus } from './characterRules.js';
+import { localizeDice } from './rolls.js';
+import { derivedValues, normalizeDamageBonus } from './characterRules.js';
+import { showRoomTab } from './roomTabs.js';
+import { characterSheetTools } from './characterSheetTools.js';
+import { characterSheetSections } from './characterSheetSections.js';
+import { characterSheetForm } from './characterSheetForm.js';
+import { characterSheetRolls } from './characterSheetRolls.js';
 
 const MAX_NPC_NAME_LENGTH = 100;
-
-// A label that rolls a check when the sheet's reader may roll for the character, plain text
-// otherwise. data-roll-*: what to check (see rollFromSheet)
-const rollLabel = (canRoll, text, attributes, tag = 'label') => canRoll
-  ? `<button type="button" class="roll-btn" ${attributes} title="${esc(i18n.t('dice.rollCheckTitle'))}">${text}</button>`
-  : `<${tag}>${text}</${tag}>`;
-
 // A guest's character: no account behind it, and not an NPC
 const isGuestCharacter = (character) => character.user_id === null && character.character_type !== 'npc';
 
@@ -249,6 +247,10 @@ class CharacterSheet {
   }
 
   renderCharacterList() {
+    // Called on every change to the room's characters: the party panel and the dice results'
+    // buttons follow them (see playTools.js)
+    document.dispatchEvent(new CustomEvent('charactersChanged'));
+
     const container = document.getElementById('character-list');
     if (!container) return;
 
@@ -274,6 +276,7 @@ class CharacterSheet {
         createNpcBtn.textContent = '+ ' + i18n.t('room.createNPC');
         createNpcBtn.onclick = () => this.createNewNPC();
         container.appendChild(createNpcBtn);
+        container.appendChild(this.importNpcButton());
       }
       return;
     }
@@ -314,7 +317,18 @@ class CharacterSheet {
       createNpcBtn.textContent = '+ ' + i18n.t('room.createNPC');
       createNpcBtn.onclick = () => this.createNewNPC();
       container.appendChild(createNpcBtn);
+      container.appendChild(this.importNpcButton());
     }
+  }
+
+  // The host's: an NPC from a character file (see exportCharacter)
+  importNpcButton() {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'add-character-btn import-npc-btn';
+    button.textContent = i18n.t('room.importNpc');
+    button.onclick = () => this.importCharacterFile(null);
+    return button;
   }
 
   async createNewCharacter() {
@@ -504,6 +518,12 @@ class CharacterSheet {
               ${this.isHost && isGuestCharacter(character) ? '<button class="release-character-btn secondary-btn" title="' + esc(i18n.t('room.releaseCharacterTitle')) + '">' + esc(i18n.t('room.releaseCharacter')) + '</button>' : ''}
               ${this.isHost ? '<button class="delete-character-btn secondary-btn">' + i18n.t('room.deleteCharacter') + '</button>' : ''}
             </div>
+            <div class="character-file-actions">
+              ${this.isHost ? `<button type="button" class="btn-small copy-character-btn">${esc(i18n.t('room.copyCharacter'))}</button>` : ''}
+              <button type="button" class="btn-small export-character-btn">${esc(i18n.t('room.exportCharacter'))}</button>
+              ${canEdit ? `<button type="button" class="btn-small import-character-btn">${esc(i18n.t('room.importCharacter'))}</button>` : ''}
+              <button type="button" class="btn-small print-character-btn">${esc(i18n.t('room.printCharacter'))}</button>
+            </div>
             <div class="char-info-grid">
               <div class="char-field">
                 <label>${i18n.t('room.occupation')}</label>
@@ -538,7 +558,7 @@ class CharacterSheet {
         <div class="character-body">
           <div class="characteristics-section collapseable-section">
             <h3 class="collapseable-header">
-              <span class="collapse-icon">▼</span>
+              <span class="collapse-icon" aria-hidden="true">▼</span>
               ${i18n.t('room.characteristics')}
             </h3>
             <div class="characteristics-grid collapseable-content">
@@ -548,27 +568,32 @@ class CharacterSheet {
 
           <div class="derived-section collapseable-section">
             <h3 class="collapseable-header">
-              <span class="collapse-icon">▼</span>
+              <span class="collapse-icon" aria-hidden="true">▼</span>
               ${i18n.t('room.derivedAttributes')}
             </h3>
             <div class="derived-grid collapseable-content">
-              ${this.renderDerivedAttributes(data.derivedAttributes, canEdit)}
+              ${this.renderDerivedAttributes(data.derivedAttributes, canEdit, data.conditions)}
             </div>
           </div>
 
           <div class="skills-section collapseable-section">
             <h3 class="collapseable-header">
-              <span class="collapse-icon">▼</span>
+              <span class="collapse-icon" aria-hidden="true">▼</span>
               ${i18n.t('room.skills')}
             </h3>
             <div class="skills-list collapseable-content">
+              ${canEdit ? `
+              <div class="skills-toolbar">
+                <button type="button" class="btn-small develop-character-btn" title="${esc(i18n.t('room.developTitle'))}">${esc(i18n.t('room.develop'))}</button>
+                <span class="skills-hint">${esc(i18n.t('room.developHint'))}</span>
+              </div>` : ''}
               ${this.renderSkills(data.skills, canEdit)}
             </div>
           </div>
 
           <div class="combat-section collapseable-section">
             <h3 class="collapseable-header">
-              <span class="collapse-icon">▼</span>
+              <span class="collapse-icon" aria-hidden="true">▼</span>
               ${i18n.t('room.combat')}
             </h3>
             <div class="combat-content collapseable-content">
@@ -578,7 +603,7 @@ class CharacterSheet {
 
           <div class="backstory-section collapseable-section">
             <h3 class="collapseable-header">
-              <span class="collapse-icon">▼</span>
+              <span class="collapse-icon" aria-hidden="true">▼</span>
               ${i18n.t('room.backstory')}
             </h3>
             <div class="backstory-content collapseable-content">
@@ -588,7 +613,7 @@ class CharacterSheet {
 
           <div class="possessions-section collapseable-section">
             <h3 class="collapseable-header">
-              <span class="collapse-icon">▼</span>
+              <span class="collapse-icon" aria-hidden="true">▼</span>
               ${i18n.t('room.possessions')}
             </h3>
             <div class="possessions-content collapseable-content">
@@ -598,7 +623,7 @@ class CharacterSheet {
 
           <div class="investigators-section collapseable-section">
             <h3 class="collapseable-header">
-              <span class="collapse-icon">▼</span>
+              <span class="collapse-icon" aria-hidden="true">▼</span>
               ${i18n.t('room.fellowInvestigators')}
             </h3>
             <div class="investigators-content collapseable-content">
@@ -608,7 +633,7 @@ class CharacterSheet {
 
           <div class="encounters-section collapseable-section">
             <h3 class="collapseable-header">
-              <span class="collapse-icon">▼</span>
+              <span class="collapse-icon" aria-hidden="true">▼</span>
               ${i18n.t('room.encounters')}
             </h3>
             <div class="encounters-content collapseable-content">
@@ -618,7 +643,7 @@ class CharacterSheet {
 
           <div class="phobias-section collapseable-section">
             <h3 class="collapseable-header">
-              <span class="collapse-icon">▼</span>
+              <span class="collapse-icon" aria-hidden="true">▼</span>
               ${i18n.t('room.phobiasManias')}
             </h3>
             <div class="phobias-content collapseable-content">
@@ -628,7 +653,7 @@ class CharacterSheet {
 
           <div class="notes-section collapseable-section">
             <h3 class="collapseable-header">
-              <span class="collapse-icon">▼</span>
+              <span class="collapse-icon" aria-hidden="true">▼</span>
               ${i18n.t('room.notes')}
             </h3>
             <div class="notes-content collapseable-content">
@@ -641,340 +666,34 @@ class CharacterSheet {
 
     this.setupCollapseListeners();
 
+    // A file of the sheet, and the sheet on paper
+    container.querySelector('.export-character-btn')?.addEventListener('click', () => this.exportCharacter(characterId));
+    container.querySelector('.print-character-btn')?.addEventListener('click', () => this.printCharacter());
+
     if (canEdit) {
       this.setupCharacterSheetListeners(characterId);
       this.bindRemoteChangeNotice();
+      container.querySelector('.import-character-btn')?.addEventListener('click', () => this.importCharacterFile(characterId));
+      container.querySelector('.develop-character-btn')?.addEventListener('click', () => this.developCharacter(characterId));
+      container.querySelector('.copy-character-btn')?.addEventListener('click', () => this.copyOrMoveCharacter(characterId));
     }
 
     container.scrollTop = keepScroll ? scrollTop : 0;
   }
 
-  // canEdit: the reader may also roll checks for the character (its owner, or the host)
-  renderCharacteristics(characteristics = {}, canEdit) {
-    const chars = ['strength', 'constitution', 'size', 'dexterity', 'appearance', 'intelligence', 'power', 'education'];
-    return chars.map(char => {
-      const charData = characteristics[char] || { value: 50, half: 25, fifth: 10 };
-      const half = charData.half || Math.floor((charData.value || 50) / 2);
-      const fifth = charData.fifth || Math.floor((charData.value || 50) / 5);
-      return `
-        <div class="characteristic-item">
-          ${rollLabel(canEdit, esc(i18n.t(`room.char_${char}`)), `data-roll-kind="characteristic" data-roll-label="${char}"`)}
-          <input type="number" data-char="${char}" data-field="value" value="${esc(charData.value || 50)}" ${canEdit ? '' : 'readonly'} />
-          <input type="number" data-char="${char}" data-field="half" value="${esc(half)}" readonly />
-          <input type="number" data-char="${char}" data-field="fifth" value="${esc(fifth)}" readonly />
-        </div>
-      `;
-    }).join('');
-  }
-
-  renderDerivedAttributes(derived = {}, canEdit) {
-    const hp = derived.hitPoints || { current: 10, maximum: 10 };
-    const sanity = derived.sanityPoints || { current: 50, maximum: 99, startingValue: 50 };
-    const mp = derived.magicPoints || { current: 10, maximum: 10 };
-    const luck = derived.luck || { current: 50, maximum: 50 };
-
-    return `
-      <div class="derived-item">
-        <label>${i18n.t('room.hitPoints')}</label>
-        <input type="number" data-derived="hp-current" value="${esc(hp.current)}" ${canEdit ? '' : 'readonly'} />
-        <span>/</span>
-        <input type="number" data-derived="hp-max" value="${esc(hp.maximum)}" ${canEdit ? '' : 'readonly'} />
-      </div>
-      <div class="derived-item">
-        ${rollLabel(canEdit, esc(i18n.t('room.sanity')), 'data-roll-kind="sanity"')}
-        <input type="number" data-derived="sanity-current" value="${esc(sanity.current)}" ${canEdit ? '' : 'readonly'} />
-        <span>/</span>
-        <input type="number" data-derived="sanity-max" value="${esc(sanity.maximum)}" ${canEdit ? '' : 'readonly'} />
-        <span class="derived-note" data-derived-note="starting-sanity">${esc(i18n.t('room.startingSanity', { value: sanity.startingValue }))}</span>
-      </div>
-      <div class="derived-item">
-        <label>${i18n.t('room.magic')}</label>
-        <input type="number" data-derived="mp-current" value="${esc(mp.current)}" ${canEdit ? '' : 'readonly'} />
-        <span>/</span>
-        <input type="number" data-derived="mp-max" value="${esc(mp.maximum)}" ${canEdit ? '' : 'readonly'} />
-      </div>
-      <div class="derived-item">
-        ${rollLabel(canEdit, esc(i18n.t('room.luck')), 'data-roll-kind="luck"')}
-        <input type="number" data-derived="luck-current" value="${esc(luck.current)}" ${canEdit ? '' : 'readonly'} />
-        <span>/</span>
-        <input type="number" data-derived="luck-max" value="${esc(luck.maximum)}" ${canEdit ? '' : 'readonly'} />
-      </div>
-      <div class="derived-item">
-        <label>${i18n.t('room.movementRate')}</label>
-        <input type="number" data-derived="movement" value="${esc(derived.movementRate || 8)}" ${canEdit ? '' : 'readonly'} />
-      </div>
-      <div class="derived-item">
-        <label>${i18n.t('room.build')}</label>
-        <input type="number" data-derived="build" value="${esc(derived.build || 0)}" ${canEdit ? '' : 'readonly'} />
-      </div>
-      <div class="derived-item">
-        <label>${i18n.t('room.damageBonus')}</label>
-        <input type="text" data-derived="damage-bonus" value="${esc(derived.damageBonus || '0')}" ${canEdit ? '' : 'readonly'} />
-      </div>
-      ${canEdit ? `<p class="derived-hint">${esc(i18n.t('room.derivedHint'))}</p>` : ''}
-    `;
-  }
-
-  renderSkills(skills = {}, canEdit) {
-    // Skills read in the interface's language (see sheetTerms.js), sorted as they read
-    const skillEntries = Object.entries(skills)
-      .map(([rawSkillName, skillData]) => ({ rawSkillName, skillData, shownName: sheetTerm('skill', rawSkillName) }));
-    skillEntries.sort((a, b) => a.shownName.localeCompare(b.shownName));
-
-    return skillEntries.map(({ rawSkillName, skillData, shownName }) => {
-      // Skill names are object keys from the character data, so escape them too
-      const skillName = esc(rawSkillName);
-      const label = esc(shownName);
-
-      // Handle array skills (like artCraft, fighting, firearms, etc.)
-      if (Array.isArray(skillData)) {
-        const skillsHtml = skillData.map((skill, index) => {
-          const specialty = skill.specialty || skill.language || '';
-          const half = skill.half || Math.floor(skill.value / 2);
-          const fifth = skill.fifth || Math.floor(skill.value / 5);
-          return `
-            <div class="skill-item skill-array-item" data-skill-array="${skillName}" data-index="${index}">
-              <div class="skill-checkbox-group">
-                <input type="checkbox" data-skill="${skillName}" data-index="${index}" data-field="checked"
-                  ${skill.checked ? 'checked' : ''} ${canEdit ? '' : 'disabled'} />
-                ${canEdit ? `<button class="remove-skill-btn" data-skill="${skillName}" data-index="${index}">−</button>` : ''}
-              </div>
-              ${rollLabel(canEdit, `${label}:`, `data-roll-kind="skill" data-roll-label="${skillName}" data-roll-index="${index}"`)}
-              <input type="text" class="skill-specialty" data-skill="${skillName}" data-index="${index}" data-field="specialty"
-                value="${esc(sheetTerm('specialty', specialty))}" placeholder="${i18n.t('room.specialtyName')}" ${canEdit ? '' : 'readonly'} />
-              <div class="skill-values">
-                <input type="number" data-skill="${skillName}" data-index="${index}" data-field="value"
-                  value="${esc(skill.value || 0)}" ${canEdit ? '' : 'readonly'} />
-                <input type="number" data-skill="${skillName}" data-index="${index}" data-field="half"
-                  value="${esc(half)}" readonly />
-                <input type="number" data-skill="${skillName}" data-index="${index}" data-field="fifth"
-                  value="${esc(fifth)}" readonly />
-              </div>
-            </div>
-          `;
-        }).join('');
-
-        return `
-          <div class="skill-array-group">
-            ${skillsHtml}
-            ${canEdit ? `<button class="add-skill-btn" data-skill="${skillName}">+ ${i18n.t('room.addSkill')} ${label}</button>` : ''}
-          </div>
-        `;
-      }
-
-      // Handle simple skills
-      const half = skillData.half || Math.floor(skillData.value / 2);
-      const fifth = skillData.fifth || Math.floor(skillData.value / 5);
-      return `
-        <div class="skill-item">
-          <input type="checkbox" data-skill="${skillName}" data-field="checked"
-            ${skillData.checked ? 'checked' : ''} ${canEdit ? '' : 'disabled'} />
-          ${rollLabel(canEdit, label, `data-roll-kind="skill" data-roll-label="${skillName}"`)}
-          <div class="skill-values">
-            <input type="number" data-skill="${skillName}" data-field="value"
-              value="${esc(skillData.value || 0)}" ${canEdit ? '' : 'readonly'} />
-            <input type="number" data-skill="${skillName}" data-field="half"
-              value="${esc(half)}" readonly />
-            <input type="number" data-skill="${skillName}" data-field="fifth"
-              value="${esc(fifth)}" readonly />
-          </div>
-        </div>
-      `;
-    }).join('');
-  }
-
-  renderCombat(combat = {}, canEdit) {
-    const weapons = combat.weapons || [];
-    return `
-      <div class="combat-weapons">
-        <h4>${i18n.t('room.weapons')}</h4>
-        <div class="weapon-table">
-        <div class="weapon-header">
-          <span>${i18n.t('room.weaponName')}</span>
-          <span>${i18n.t('room.weaponSkill')}</span>
-          <span>${i18n.t('room.weaponDamage')}</span>
-          <span>${i18n.t('room.weaponRange')}</span>
-          <span>${i18n.t('room.weaponAttacks')}</span>
-          <span>${i18n.t('room.weaponAmmo')}</span>
-          <span>${i18n.t('room.weaponMalfunction')}</span>
-          ${canEdit ? '<span></span>' : ''}
-        </div>
-        ${weapons.map((weapon, index) => `
-          <div class="weapon-item">
-            <input type="text" data-combat="weapon-name" data-index="${index}" value="${esc(sheetTerm('weapon', weapon.name || ''))}" placeholder="${i18n.t('room.weaponPlaceholder')}" ${canEdit ? '' : 'readonly'} />
-            <input type="text" data-combat="weapon-skill" data-index="${index}" value="${esc(sheetTerm('weaponSkill', weapon.skill || ''))}" placeholder="${i18n.t('room.skillPlaceholder')}" ${canEdit ? '' : 'readonly'} />
-            <div class="weapon-damage">
-              <input type="text" data-combat="weapon-damage" data-index="${index}" value="${esc(sheetTerm('damage', weapon.damage || ''))}" placeholder="${i18n.t('room.damagePlaceholder')}" ${canEdit ? '' : 'readonly'} />
-              ${canEdit ? `<button type="button" class="roll-damage-btn" data-index="${index}" title="${esc(i18n.t('dice.rollDamageTitle'))}" aria-label="${esc(i18n.t('dice.rollDamageTitle'))}">🎲</button>` : ''}
-            </div>
-            <input type="text" data-combat="weapon-range" data-index="${index}" value="${esc(weapon.range || '')}" placeholder="${i18n.t('room.rangePlaceholder')}" ${canEdit ? '' : 'readonly'} />
-            <input type="number" data-combat="weapon-attacks" data-index="${index}" value="${esc(weapon.attacks || 1)}" placeholder="${i18n.t('room.attacksPlaceholder')}" ${canEdit ? '' : 'readonly'} />
-            <input type="text" data-combat="weapon-ammo" data-index="${index}" value="${esc(weapon.ammo || '')}" placeholder="${i18n.t('room.ammoPlaceholder')}" ${canEdit ? '' : 'readonly'} />
-            <input type="text" data-combat="weapon-malfunction" data-index="${index}" value="${esc(weapon.malfunction || '')}" placeholder="${i18n.t('room.malfunctionPlaceholder')}" ${canEdit ? '' : 'readonly'} />
-            ${canEdit ? `<button class="remove-weapon-btn" data-index="${index}">−</button>` : ''}
-          </div>
-        `).join('')}
-        </div>
-        ${canEdit ? '<button class="add-weapon-btn primary-btn">' + i18n.t('room.addWeapon') + '</button>' : ''}
-      </div>
-      <div class="combat-armor">
-        <label>${i18n.t('room.armorRating')}:</label>
-        <input type="number" data-combat="armor-rating" value="${esc(combat.armorRating || 0)}" ${canEdit ? '' : 'readonly'} />
-        <label>${i18n.t('room.armorDescription')}:</label>
-        <input type="text" data-combat="armor-desc" value="${esc(sheetTerm('armor', combat.armorDescription || i18n.t('messages.armorNone')))}" ${canEdit ? '' : 'readonly'} />
-      </div>
-    `;
-  }
-
-  renderBackstory(backstory = {}, canEdit) {
-    const personal = backstory.personalDescription || {};
-    const injuries = backstory.injuriesScars || {};
-    
-    return `
-      <div class="backstory-field">
-        <label>${i18n.t('room.personalDescription')}:</label>
-        <textarea data-backstory="personal-desc" ${canEdit ? '' : 'readonly'}>${esc(personal.description || '')}</textarea>
-        <label>${i18n.t('room.traitsIdeology')}:</label>
-        <textarea data-backstory="personal-traits" ${canEdit ? '' : 'readonly'}>${esc(personal.traitsIdeology || '')}</textarea>
-      </div>
-      <div class="backstory-field">
-        <label>${i18n.t('room.significantPeople')}:</label>
-        <textarea data-backstory="significant-people" ${canEdit ? '' : 'readonly'}>${esc(backstory.significantPeople || '')}</textarea>
-      </div>
-      <div class="backstory-field">
-        <label>${i18n.t('room.meaningfulLocations')}:</label>
-        <textarea data-backstory="meaningful-locations" ${canEdit ? '' : 'readonly'}>${esc(backstory.meaningfulLocations || '')}</textarea>
-      </div>
-      <div class="backstory-field">
-        <label>${i18n.t('room.treasuredPossessions')}:</label>
-        <textarea data-backstory="treasured-possessions" ${canEdit ? '' : 'readonly'}>${esc(backstory.treasuredPossessions || '')}</textarea>
-      </div>
-      <div class="backstory-field">
-        <label>${i18n.t('room.physicalInjuries')}:</label>
-        <textarea data-backstory="injuries-physical" ${canEdit ? '' : 'readonly'}>${esc(injuries.physical || '')}</textarea>
-        <label>${i18n.t('room.mentalScars')}:</label>
-        <textarea data-backstory="injuries-mental" ${canEdit ? '' : 'readonly'}>${esc(injuries.mental || '')}</textarea>
-      </div>
-    `;
-  }
-
-  renderPossessions(possessions = {}, canEdit) {
-    const gear = possessions.gear || [];
-    
-    return `
-      <div class="possessions-gear">
-        <h4>${i18n.t('room.gearEquipment')}</h4>
-        <div class="gear-header">
-          <span>${i18n.t('room.item')}</span>
-          <span>${i18n.t('room.quantity')}</span>
-          <span>${i18n.t('room.notes')}</span>
-          ${canEdit ? '<span></span>' : ''}
-        </div>
-        ${gear.map((item, index) => `
-          <div class="gear-item">
-            <input type="text" data-gear="item" data-index="${index}" value="${esc(item.item || '')}" placeholder="${i18n.t('room.itemName')}" ${canEdit ? '' : 'readonly'} />
-            <input type="number" data-gear="quantity" data-index="${index}" value="${esc(item.quantity || 1)}" min="1" ${canEdit ? '' : 'readonly'} />
-            <input type="text" data-gear="notes" data-index="${index}" value="${esc(item.notes || '')}" placeholder="${i18n.t('room.notes')}" ${canEdit ? '' : 'readonly'} />
-            ${canEdit ? `<button class="remove-gear-btn" data-index="${index}">−</button>` : ''}
-          </div>
-        `).join('')}
-        ${canEdit ? `<button class="add-gear-btn primary-btn">+ ${i18n.t('room.addGear')}</button>` : ''}
-      </div>
-      <div class="possessions-field">
-        <div class="possessions-money">
-          <div class="possession-input-group">
-            <label>${i18n.t('room.spendingLevel')}:</label>
-            <input type="text" data-possessions="spending" value="${esc(possessions.spendingLevel || '')}" ${canEdit ? '' : 'readonly'} />
-          </div>
-          <div class="possession-input-group">
-            <label>${i18n.t('room.cash')}:</label>
-            <input type="number" data-possessions="cash" value="${esc(possessions.cash || 0)}" ${canEdit ? '' : 'readonly'} />
-          </div>
-        </div>
-      </div>
-      <div class="possessions-assets">
-        <h4>${i18n.t('room.assetsProperty')}</h4>
-        <textarea data-possessions="assets" placeholder="${i18n.t('room.assetsPlaceholder')}" ${canEdit ? '' : 'readonly'}>${esc(possessions.assets || '')}</textarea>
-      </div>
-    `;
-  }
-
-  renderFellowInvestigators(investigators = [], canEdit) {
-    const investigatorsHtml = investigators.map((inv, index) => `
-      <div class="investigator-item">
-        <input type="text" data-investigator="name" data-index="${index}" value="${esc(inv.name || '')}" placeholder="${i18n.t('room.name')}" ${canEdit ? '' : 'readonly'} />
-        <input type="text" data-investigator="relationship" data-index="${index}" value="${esc(inv.relationship || '')}" placeholder="${i18n.t('room.relationship')}" ${canEdit ? '' : 'readonly'} />
-        <textarea data-investigator="notes" data-index="${index}" placeholder="${i18n.t('room.notes')}" ${canEdit ? '' : 'readonly'}>${esc(inv.notes || '')}</textarea>
-        ${canEdit ? `<button class="remove-investigator-btn" data-index="${index}">−</button>` : ''}
-      </div>
-    `).join('');
-    
-    return `
-      ${investigators.length === 0 ? '<p class="empty-message">' + i18n.t('room.noInvestigatorsRecorded') + '</p>' : investigatorsHtml}
-      ${canEdit ? '<button class="add-investigator-btn primary-btn">+ ' + i18n.t('room.addInvestigator') + '</button>' : ''}
-    `;
-  }
-
-  renderEncounters(encounters = [], canEdit) {
-    const encountersHtml = encounters.map((enc, index) => `
-      <div class="encounter-item">
-        <input type="text" data-encounter="name" data-index="${index}" value="${esc(enc.name || '')}" placeholder="${i18n.t('room.name')}" ${canEdit ? '' : 'readonly'} />
-        <input type="text" data-encounter="date" data-index="${index}" value="${esc(enc.date || '')}" placeholder="${i18n.t('room.date')}" ${canEdit ? '' : 'readonly'} />
-        <input type="text" data-encounter="location" data-index="${index}" value="${esc(enc.location || '')}" placeholder="${i18n.t('room.location')}" ${canEdit ? '' : 'readonly'} />
-        <input type="text" data-encounter="outcome" data-index="${index}" value="${esc(enc.outcome || '')}" placeholder="${i18n.t('room.outcome')}" ${canEdit ? '' : 'readonly'} />
-        <textarea data-encounter="notes" data-index="${index}" placeholder="${i18n.t('room.notes')}" ${canEdit ? '' : 'readonly'}>${esc(enc.notes || '')}</textarea>
-        ${canEdit ? `<button class="remove-encounter-btn" data-index="${index}">−</button>` : ''}
-      </div>
-    `).join('');
-    
-    return `
-      ${encounters.length === 0 ? '<p class="empty-message">' + i18n.t('room.noEncountersRecorded') + '</p>' : encountersHtml}
-      ${canEdit ? '<button class="add-encounter-btn primary-btn">+ ' + i18n.t('room.addEncounter') + '</button>' : ''}
-    `;
-  }
-
-  renderPhobias(phobias = '', canEdit) {
-    // Handle phobias as a string (textarea)
-    return `
-      <div class="backstory-field">
-        <textarea 
-          data-phobia="text" 
-          placeholder="${i18n.t('room.phobiaPlaceholder')}" 
-          rows="4"
-          ${canEdit ? '' : 'readonly'}
-        >${esc(phobias || '')}</textarea>
-      </div>
-    `;
-  }
-
-  renderNotes(notes = {}, canEdit, isHost) {
-    return `
-      <div class="notes-field">
-        <label>${i18n.t('room.investigatorNotes')}:</label>
-        <textarea data-notes="investigator" placeholder="${i18n.t('room.investigatorNotesPlaceholder')}" ${canEdit ? '' : 'readonly'}>${esc(notes.investigatorNotes || '')}</textarea>
-        ${isHost ? `
-          <label>${i18n.t('room.keeperNotes')}:</label>
-          <textarea data-notes="keeper" placeholder="${i18n.t('room.keeperNotesPlaceholder')}" ${canEdit ? '' : 'readonly'}>${esc(notes.keeperNotes || '')}</textarea>
-        ` : ''}
-      </div>
-    `;
-  }
-
-  renderExperience(experience = {}, canEdit) {
-    const improvements = experience.improvements || [];
-    return `
-      <div class="experience-field">
-        <label>Total Experience:</label>
-        <input type="number" data-experience="total" value="${esc(experience.totalExperience || 0)}" ${canEdit ? '' : 'readonly'} />
-        <label>Improvements:</label>
-        <textarea data-experience="improvements" ${canEdit ? '' : 'readonly'}>${esc(improvements.join('\n'))}</textarea>
-      </div>
-    `;
-  }
-
   setupCollapseListeners() {
     const collapseHeaders = document.querySelectorAll('.collapseable-header');
     collapseHeaders.forEach(header => {
+      // A section's heading folds it, by click and from the keyboard (Enter, Space)
+      header.setAttribute('role', 'button');
+      header.setAttribute('tabindex', '0');
+      header.setAttribute('aria-expanded', 'true');
+      header.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          header.click();
+        }
+      });
       header.addEventListener('click', () => {
         const section = header.closest('.collapseable-section');
         const content = section.querySelector('.collapseable-content');
@@ -986,6 +705,7 @@ class CharacterSheet {
         if (content.style.display === 'none') {
           content.style.display = '';
           icon.textContent = '▼';
+          header.setAttribute('aria-expanded', 'true');
           // Save state: section is expanded
           if (this.selectedCharacterId && sectionName) {
             if (!this.collapsedSections[this.selectedCharacterId]) {
@@ -996,6 +716,7 @@ class CharacterSheet {
         } else {
           content.style.display = 'none';
           icon.textContent = '▶';
+          header.setAttribute('aria-expanded', 'false');
           // Save state: section is collapsed
           if (this.selectedCharacterId && sectionName) {
             if (!this.collapsedSections[this.selectedCharacterId]) {
@@ -1033,6 +754,7 @@ class CharacterSheet {
           content.style.display = '';
           icon.textContent = '▼';
         }
+        section.querySelector('.collapseable-header')?.setAttribute('aria-expanded', String(!isCollapsed));
       }
     });
   }
@@ -1278,243 +1000,6 @@ class CharacterSheet {
     }
   }
 
-  // A check from the sheet: the reader picks bonus or penalty dice (and for Sanity, the loss),
-  // and d100 is rolled against the value the sheet shows now, saved or not
-  async rollFromSheet(characterId, button) {
-    const container = document.getElementById('character-sheet-container');
-    const kind = button.dataset.rollKind;
-    const rawLabel = button.dataset.rollLabel;
-    const index = button.dataset.rollIndex === undefined ? null : Number(button.dataset.rollIndex);
-
-    let valueInput = null;
-    let label = null;
-    if (kind === 'characteristic') {
-      valueInput = container.querySelector(`input[data-char="${CSS.escape(rawLabel)}"][data-field="value"]`);
-      label = rawLabel;
-    } else if (kind === 'skill') {
-      valueInput = this.skillValueInput(rawLabel, index);
-      const specialty = index === null ? '' : valueInput?.closest('.skill-array-item')?.querySelector('.skill-specialty')?.value.trim();
-      label = specialty ? `${rawLabel}: ${specialty}` : rawLabel;
-    } else if (kind === 'sanity') {
-      valueInput = container.querySelector('[data-derived="sanity-current"]');
-    } else if (kind === 'luck') {
-      valueInput = container.querySelector('[data-derived="luck-current"]');
-    }
-    if (!valueInput) return;
-
-    const check = await this.askCheck({ kind, label, value: parseInt(valueInput.value) || 0 });
-    if (!check || !this.currentRoom || this.sheet?.characterId !== characterId) return;
-
-    socketClient.rollDice(this.currentRoom.id, { check: { ...check, characterId } }, { hidden: hiddenRollChosen() });
-  }
-
-  // The check's dialog: the value (to roll against half of it, say), bonus or penalty dice,
-  // and for Sanity the loss on success/failure. Returns the check, or null if cancelled.
-  async askCheck({ kind, label, value }) {
-    const form = document.createElement('div');
-    form.className = 'roll-dialog-form';
-
-    const extraOptions = [
-      [2, 'dice.bonus2'], [1, 'dice.bonus1'], [0, 'dice.noExtraDice'], [-1, 'dice.penalty1'], [-2, 'dice.penalty2']
-    ].map(([extra, key]) => `<option value="${extra}"${extra === 0 ? ' selected' : ''}>${esc(i18n.t(key))}</option>`).join('');
-
-    form.innerHTML = `
-      <label class="roll-dialog-field">
-        <span>${esc(i18n.t('dice.checkValue'))}</span>
-        <input type="number" class="roll-value" min="0" max="200" value="${esc(value)}" />
-      </label>
-      <label class="roll-dialog-field">
-        <span>${esc(i18n.t('dice.extraDice'))}</span>
-        <select class="roll-extra">${extraOptions}</select>
-      </label>
-      ${kind === 'sanity' ? `
-      <label class="roll-dialog-field">
-        <span>${esc(i18n.t('dice.sanityLoss'))}</span>
-        <input type="text" class="roll-loss" maxlength="40" placeholder="${esc(i18n.t('dice.sanityLossPlaceholder'))}" />
-      </label>` : ''}
-    `;
-
-    const title = i18n.t('dice.checkTitle', { label: checkLabel({ kind, label }) });
-    const confirmed = await openDialog({ kind: 'custom', title, content: form, okLabel: i18n.t('dice.rollButton') });
-    if (!confirmed) return null;
-
-    const checkValue = parseInt(form.querySelector('.roll-value').value);
-    if (!Number.isInteger(checkValue) || checkValue < 0 || checkValue > 200) {
-      showMessage(i18n.t('dice.invalidCheckValue'), 'error');
-      return null;
-    }
-    const extra = Number(form.querySelector('.roll-extra').value) || 0;
-    const loss = form.querySelector('.roll-loss')?.value.trim();
-
-    return {
-      kind,
-      ...(label ? { label } : {}),
-      value: checkValue,
-      bonus: Math.max(0, extra),
-      penalty: Math.max(0, -extra),
-      ...(loss ? { sanityLoss: loss } : {})
-    };
-  }
-
-  // A weapon's damage as the sheet shows it, "DB" (БП) being the character's damage bonus
-  rollDamage(button) {
-    const container = document.getElementById('character-sheet-container');
-    const damage = container.querySelector(`[data-combat="weapon-damage"][data-index="${CSS.escape(button.dataset.index)}"]`)?.value;
-    const damageBonus = container.querySelector('[data-derived="damage-bonus"]')?.value;
-    const expression = expandDamageBonus(damage, damageBonus);
-    if (!expression || !this.currentRoom) {
-      showMessage(i18n.t('dice.noDamage'), 'error');
-      return;
-    }
-    socketClient.rollDice(this.currentRoom.id, { expression }, { hidden: hiddenRollChosen() });
-  }
-
-  addSkillToArray(characterId, skillName) {
-    const data = this.editDraft(characterId);
-    if (!data || !data.skills) return;
-
-    const skills = data.skills;
-    if (!Array.isArray(skills[skillName])) return;
-
-    // Add new skill with default values
-    const newSkill = {
-      specialty: '',
-      language: '',
-      base: skills[skillName][0]?.base || 1,
-      value: skills[skillName][0]?.base || 1,
-      checked: false
-    };
-
-    skills[skillName].push(newSkill);
-    this.renderSheet();
-  }
-
-  removeSkillFromArray(characterId, skillName, index) {
-    const skills = this.sheet?.characterId === characterId ? this.sheet.draft.skills : null;
-    if (!skills) return;
-
-    if (!Array.isArray(skills[skillName]) || skills[skillName].length <= 1) {
-      showMessage(i18n.t('messages.cannotRemoveLastSkill'), 'error');
-      return;
-    }
-
-    const data = this.editDraft(characterId);
-    if (!data) return;
-    data.skills[skillName].splice(index, 1);
-    this.renderSheet();
-  }
-
-  addWeapon(characterId) {
-    const data = this.editDraft(characterId);
-    if (!data) return;
-
-    if (!data.combat) data.combat = { weapons: [] };
-    if (!data.combat.weapons) data.combat.weapons = [];
-
-    // Add new empty weapon
-    const newWeapon = {
-      name: '',
-      skill: '',
-      damage: '',
-      range: '',
-      attacks: 1,
-      ammo: '',
-      malfunction: ''
-    };
-
-    data.combat.weapons.push(newWeapon);
-    this.renderSheet();
-  }
-
-  removeWeapon(characterId, index) {
-    const weapons = this.sheet?.characterId === characterId ? this.sheet.draft.combat?.weapons : null;
-    if (!Array.isArray(weapons) || weapons.length <= 1) {
-      showMessage(i18n.t('messages.cannotRemoveLastWeapon'), 'error');
-      return;
-    }
-
-    const data = this.editDraft(characterId);
-    if (!data) return;
-    data.combat.weapons.splice(index, 1);
-    this.renderSheet();
-  }
-
-  addGear(characterId) {
-    const data = this.editDraft(characterId);
-    if (!data) return;
-
-    if (!data.possessionsEquipment) data.possessionsEquipment = { gear: [] };
-    if (!data.possessionsEquipment.gear) data.possessionsEquipment.gear = [];
-
-    // Add new empty gear item
-    const newGear = {
-      item: '',
-      quantity: 1,
-      notes: ''
-    };
-
-    data.possessionsEquipment.gear.push(newGear);
-    this.renderSheet();
-  }
-
-  removeGear(characterId, index) {
-    const data = this.editDraft(characterId);
-    if (!data || !Array.isArray(data.possessionsEquipment?.gear)) return;
-
-    data.possessionsEquipment.gear.splice(index, 1);
-    this.renderSheet();
-  }
-
-  addInvestigator(characterId) {
-    const data = this.editDraft(characterId);
-    if (!data) return;
-
-    if (!data.fellowInvestigators) data.fellowInvestigators = [];
-
-    const newInvestigator = {
-      name: '',
-      relationship: '',
-      notes: ''
-    };
-
-    data.fellowInvestigators.push(newInvestigator);
-    this.renderSheet();
-  }
-
-  removeInvestigator(characterId, index) {
-    const data = this.editDraft(characterId);
-    if (!data || !Array.isArray(data.fellowInvestigators)) return;
-
-    data.fellowInvestigators.splice(index, 1);
-    this.renderSheet();
-  }
-
-  addEncounter(characterId) {
-    const data = this.editDraft(characterId);
-    if (!data) return;
-
-    if (!data.encounters) data.encounters = [];
-
-    const newEncounter = {
-      name: '',
-      date: '',
-      location: '',
-      outcome: '',
-      notes: ''
-    };
-
-    data.encounters.push(newEncounter);
-    this.renderSheet();
-  }
-
-  removeEncounter(characterId, index) {
-    const data = this.editDraft(characterId);
-    if (!data || !Array.isArray(data.encounters)) return;
-
-    data.encounters.splice(index, 1);
-    this.renderSheet();
-  }
-
   async uploadPortrait(characterId) {
     const input = document.createElement('input');
     input.type = 'file';
@@ -1691,273 +1176,6 @@ class CharacterSheet {
     }, 1500);
   }
 
-  // Copies the form's values into data (the sheet's data object) and returns it.
-  // Fields that aren't on the form are left as they are.
-  collectFormInto(data) {
-    const container = document.getElementById('character-sheet-container');
-    // Same shape the old save code used: character.character_data
-    const character = { character_data: data };
-
-    // Update basic info
-    if (!character.character_data.investigatorInfo) character.character_data.investigatorInfo = {};
-
-    // Only the host can rename characters (the server enforces this too)
-    if (this.isHost) {
-      character.character_data.investigatorInfo.name = container.querySelector('.char-name-input')?.value || '';
-    }
-    
-    const infoInputs = container.querySelectorAll('.char-info-grid input[data-info]');
-    infoInputs.forEach(input => {
-      const field = input.dataset.info;
-      if (field === 'occupation') character.character_data.investigatorInfo.occupation = input.value;
-      if (field === 'age') character.character_data.investigatorInfo.age = parseInt(input.value) || 0;
-      if (field === 'sex') character.character_data.investigatorInfo.sex = input.value;
-      if (field === 'residence') character.character_data.investigatorInfo.residence = input.value;
-      if (field === 'birthplace') character.character_data.investigatorInfo.birthplace = input.value;
-      if (field === 'status') character.character_data.investigatorInfo.status = input.value;
-    });
-
-    // Update characteristics
-    if (!character.character_data.characteristics) character.character_data.characteristics = {};
-    container.querySelectorAll('[data-char][data-field="value"]').forEach(input => {
-      const char = input.dataset.char;
-      const value = parseInt(input.value) || 0;
-      if (!character.character_data.characteristics[char]) character.character_data.characteristics[char] = {};
-      character.character_data.characteristics[char].value = value;
-      character.character_data.characteristics[char].half = Math.floor(value / 2);
-      character.character_data.characteristics[char].fifth = Math.floor(value / 5);
-    });
-
-    // Update derived attributes
-    if (!character.character_data.derivedAttributes) character.character_data.derivedAttributes = {};
-    container.querySelectorAll('[data-derived]').forEach(input => {
-      const field = input.dataset.derived;
-      if (field === 'hp-current') {
-        if (!character.character_data.derivedAttributes.hitPoints) character.character_data.derivedAttributes.hitPoints = {};
-        character.character_data.derivedAttributes.hitPoints.current = parseInt(input.value) || 0;
-      } else if (field === 'hp-max') {
-        if (!character.character_data.derivedAttributes.hitPoints) character.character_data.derivedAttributes.hitPoints = {};
-        character.character_data.derivedAttributes.hitPoints.maximum = parseInt(input.value) || 0;
-      } else if (field === 'sanity-current') {
-        if (!character.character_data.derivedAttributes.sanityPoints) character.character_data.derivedAttributes.sanityPoints = {};
-        character.character_data.derivedAttributes.sanityPoints.current = parseInt(input.value) || 0;
-      } else if (field === 'sanity-max') {
-        if (!character.character_data.derivedAttributes.sanityPoints) character.character_data.derivedAttributes.sanityPoints = {};
-        character.character_data.derivedAttributes.sanityPoints.maximum = parseInt(input.value) || 0;
-      } else if (field === 'mp-current') {
-        if (!character.character_data.derivedAttributes.magicPoints) character.character_data.derivedAttributes.magicPoints = {};
-        character.character_data.derivedAttributes.magicPoints.current = parseInt(input.value) || 0;
-      } else if (field === 'mp-max') {
-        if (!character.character_data.derivedAttributes.magicPoints) character.character_data.derivedAttributes.magicPoints = {};
-        character.character_data.derivedAttributes.magicPoints.maximum = parseInt(input.value) || 0;
-      } else if (field === 'luck-current') {
-        if (!character.character_data.derivedAttributes.luck) character.character_data.derivedAttributes.luck = {};
-        character.character_data.derivedAttributes.luck.current = parseInt(input.value) || 0;
-      } else if (field === 'luck-max') {
-        if (!character.character_data.derivedAttributes.luck) character.character_data.derivedAttributes.luck = {};
-        character.character_data.derivedAttributes.luck.maximum = parseInt(input.value) || 0;
-      } else if (field === 'movement') {
-        character.character_data.derivedAttributes.movementRate = parseInt(input.value) || 8;
-      } else if (field === 'build') {
-        character.character_data.derivedAttributes.build = parseInt(input.value) || 0;
-      } else if (field === 'damage-bonus') {
-        character.character_data.derivedAttributes.damageBonus = input.value || '0';
-      }
-    });
-
-    // Update skills
-    if (!character.character_data.skills) character.character_data.skills = {};
-    
-    // Update simple skills
-    container.querySelectorAll('.skill-item:not(.skill-array-item)').forEach(item => {
-      const checkbox = item.querySelector('[data-skill][data-field="checked"]');
-      const valueInput = item.querySelector('[data-skill][data-field="value"]');
-      if (checkbox && valueInput) {
-        const skillName = checkbox.dataset.skill;
-        if (!character.character_data.skills[skillName]) {
-          character.character_data.skills[skillName] = { base: 0, value: 0, checked: false };
-        }
-        const value = parseInt(valueInput.value) || 0;
-        character.character_data.skills[skillName].checked = checkbox.checked;
-        character.character_data.skills[skillName].value = value;
-        character.character_data.skills[skillName].half = Math.floor(value / 2);
-        character.character_data.skills[skillName].fifth = Math.floor(value / 5);
-      }
-    });
-
-    // Update array skills (artCraft, fighting, firearms, etc.)
-    const arraySkillGroups = {};
-    container.querySelectorAll('.skill-array-item').forEach(item => {
-      const specialtyInput = item.querySelector('.skill-specialty');
-      const valueInput = item.querySelector('[data-field="value"]');
-      const checkbox = item.querySelector('[data-field="checked"]');
-      
-      if (specialtyInput && valueInput && checkbox) {
-        const skillName = specialtyInput.dataset.skill;
-        const index = parseInt(specialtyInput.dataset.index);
-        
-        if (!arraySkillGroups[skillName]) arraySkillGroups[skillName] = [];
-        
-        const value = parseInt(valueInput.value) || 0;
-        arraySkillGroups[skillName][index] = {
-          specialty: specialtyInput.value || '',
-          language: specialtyInput.value || '', // For language skills
-          base: parseInt(item.querySelector('[data-field="base"]')?.value) || 1,
-          value: value,
-          half: Math.floor(value / 2),
-          fifth: Math.floor(value / 5),
-          checked: checkbox.checked
-        };
-      }
-    });
-    
-    // Merge array skills into character data
-    Object.keys(arraySkillGroups).forEach(skillName => {
-      character.character_data.skills[skillName] = arraySkillGroups[skillName].filter(s => s != null);
-    });
-
-    // Update combat/weapons
-    if (!character.character_data.combat) character.character_data.combat = { weapons: [] };
-    
-    const weaponItems = container.querySelectorAll('.weapon-item');
-    const weapons = [];
-    weaponItems.forEach(item => {
-      const index = item.querySelector('[data-combat][data-index]')?.dataset.index;
-      if (index !== undefined) {
-        const weapon = {
-          name: item.querySelector('[data-combat="weapon-name"]')?.value || '',
-          skill: item.querySelector('[data-combat="weapon-skill"]')?.value || '',
-          damage: item.querySelector('[data-combat="weapon-damage"]')?.value || '',
-          range: item.querySelector('[data-combat="weapon-range"]')?.value || '',
-          attacks: parseInt(item.querySelector('[data-combat="weapon-attacks"]')?.value) || 1,
-          ammo: item.querySelector('[data-combat="weapon-ammo"]')?.value || '',
-          malfunction: item.querySelector('[data-combat="weapon-malfunction"]')?.value || ''
-        };
-        weapons.push(weapon);
-      }
-    });
-    character.character_data.combat.weapons = weapons;
-    
-    // Update armor
-    const armorRating = container.querySelector('[data-combat="armor-rating"]')?.value;
-    const armorDesc = container.querySelector('[data-combat="armor-desc"]')?.value;
-    if (armorRating !== undefined) character.character_data.combat.armorRating = parseInt(armorRating) || 0;
-    if (armorDesc !== undefined) character.character_data.combat.armorDescription = armorDesc || i18n.t('messages.armorNone');
-
-    // Update possessions/equipment
-    if (!character.character_data.possessionsEquipment) character.character_data.possessionsEquipment = {};
-    
-    // Update spending level and cash
-    const spendingLevel = container.querySelector('[data-possessions="spending"]')?.value;
-    const cash = container.querySelector('[data-possessions="cash"]')?.value;
-    if (spendingLevel !== undefined) character.character_data.possessionsEquipment.spendingLevel = spendingLevel || '';
-    if (cash !== undefined) character.character_data.possessionsEquipment.cash = parseInt(cash) || 0;
-    
-    // Update gear
-    const gearItems = container.querySelectorAll('.gear-item');
-    const gear = [];
-    gearItems.forEach(item => {
-      const index = item.querySelector('[data-gear][data-index]')?.dataset.index;
-      if (index !== undefined) {
-        const gearItem = {
-          item: item.querySelector('[data-gear="item"]')?.value || '',
-          quantity: parseInt(item.querySelector('[data-gear="quantity"]')?.value) || 1,
-          notes: item.querySelector('[data-gear="notes"]')?.value || ''
-        };
-        gear.push(gearItem);
-      }
-    });
-    character.character_data.possessionsEquipment.gear = gear;
-    
-    // Update assets
-    const assets = container.querySelector('[data-possessions="assets"]')?.value;
-    if (assets !== undefined) character.character_data.possessionsEquipment.assets = assets || '';
-
-    // Update backstory
-    if (!character.character_data.backstory) character.character_data.backstory = {};
-    
-    // Personal description
-    if (!character.character_data.backstory.personalDescription) character.character_data.backstory.personalDescription = {};
-    const personalDesc = container.querySelector('[data-backstory="personal-desc"]')?.value;
-    const personalTraits = container.querySelector('[data-backstory="personal-traits"]')?.value;
-    if (personalDesc !== undefined) character.character_data.backstory.personalDescription.description = personalDesc || '';
-    if (personalTraits !== undefined) character.character_data.backstory.personalDescription.traitsIdeology = personalTraits || '';
-    
-    // Significant people (now just a string)
-    const significantPeople = container.querySelector('[data-backstory="significant-people"]')?.value;
-    if (significantPeople !== undefined) character.character_data.backstory.significantPeople = significantPeople || '';
-    
-    // Meaningful locations (now just a string)
-    const meaningfulLocations = container.querySelector('[data-backstory="meaningful-locations"]')?.value;
-    if (meaningfulLocations !== undefined) character.character_data.backstory.meaningfulLocations = meaningfulLocations || '';
-    
-    // Treasured possessions (now just a string)
-    const treasuredPossessions = container.querySelector('[data-backstory="treasured-possessions"]')?.value;
-    if (treasuredPossessions !== undefined) character.character_data.backstory.treasuredPossessions = treasuredPossessions || '';
-    
-    // Injuries and scars
-    if (!character.character_data.backstory.injuriesScars) character.character_data.backstory.injuriesScars = {};
-    const injuriesPhysical = container.querySelector('[data-backstory="injuries-physical"]')?.value;
-    const injuriesMental = container.querySelector('[data-backstory="injuries-mental"]')?.value;
-    if (injuriesPhysical !== undefined) character.character_data.backstory.injuriesScars.physical = injuriesPhysical || '';
-    if (injuriesMental !== undefined) character.character_data.backstory.injuriesScars.mental = injuriesMental || '';
-
-    // Update fellow investigators
-    if (!character.character_data.fellowInvestigators) character.character_data.fellowInvestigators = [];
-    const investigatorItems = container.querySelectorAll('.investigator-item');
-    const investigators = [];
-    investigatorItems.forEach(item => {
-      const index = item.querySelector('[data-investigator][data-index]')?.dataset.index;
-      if (index !== undefined) {
-        const investigator = {
-          name: item.querySelector('[data-investigator="name"]')?.value || '',
-          relationship: item.querySelector('[data-investigator="relationship"]')?.value || '',
-          notes: item.querySelector('[data-investigator="notes"]')?.value || ''
-        };
-        investigators.push(investigator);
-      }
-    });
-    character.character_data.fellowInvestigators = investigators;
-
-    // Update encounters
-    if (!character.character_data.encounters) character.character_data.encounters = [];
-    const encounterItems = container.querySelectorAll('.encounter-item');
-    const encounters = [];
-    encounterItems.forEach(item => {
-      const index = item.querySelector('[data-encounter][data-index]')?.dataset.index;
-      if (index !== undefined) {
-        const encounter = {
-          name: item.querySelector('[data-encounter="name"]')?.value || '',
-          date: item.querySelector('[data-encounter="date"]')?.value || '',
-          location: item.querySelector('[data-encounter="location"]')?.value || '',
-          outcome: item.querySelector('[data-encounter="outcome"]')?.value || '',
-          notes: item.querySelector('[data-encounter="notes"]')?.value || ''
-        };
-        encounters.push(encounter);
-      }
-    });
-    character.character_data.encounters = encounters;
-
-    // Update phobias/manias (now a string, not array)
-    const phobiaTextarea = container.querySelector('textarea[data-phobia="text"]');
-    if (phobiaTextarea !== null) {
-      character.character_data.phobiasManias = phobiaTextarea.value || '';
-    }
-
-    // Update notes
-    if (!character.character_data.notes) character.character_data.notes = {};
-    const investigatorNotes = container.querySelector('[data-notes="investigator"]')?.value;
-    if (investigatorNotes !== undefined) character.character_data.notes.investigatorNotes = investigatorNotes || '';
-    
-    // Only save keeper notes if user is host
-    if (this.isHost) {
-      const keeperNotes = container.querySelector('[data-notes="keeper"]')?.value;
-      if (keeperNotes !== undefined) character.character_data.notes.keeperNotes = keeperNotes || '';
-    }
-
-    return data;
-  }
-
   // Entering a room, before its state arrives: it opens on its scenes, and nothing of
   // the previous room's characters is shown
   showLoading() {
@@ -1971,17 +1189,11 @@ class CharacterSheet {
   }
 
   showCharacters() {
-    document.querySelector('.scene-area')?.classList.add('hidden');
-    document.getElementById('characters-area')?.classList.remove('hidden');
-    document.getElementById('scenes-tab')?.classList.remove('active');
-    document.getElementById('characters-tab')?.classList.add('active');
+    showRoomTab('characters');
   }
 
   hideCharacters() {
-    document.querySelector('.scene-area')?.classList.remove('hidden');
-    document.getElementById('characters-area')?.classList.add('hidden');
-    document.getElementById('scenes-tab')?.classList.add('active');
-    document.getElementById('characters-tab')?.classList.remove('active');
+    showRoomTab('scenes');
   }
 
   cleanup() {
@@ -1991,5 +1203,9 @@ class CharacterSheet {
     this.sheet = null;
   }
 }
+
+// Parts of the sheet kept in their own files: its sections as HTML, editing and reading the form,
+// rolls, and development, character files, printing, copying and moving
+Object.assign(CharacterSheet.prototype, characterSheetSections, characterSheetForm, characterSheetRolls, characterSheetTools);
 
 export const characterSheet = new CharacterSheet();

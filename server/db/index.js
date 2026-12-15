@@ -78,8 +78,25 @@ export const getClient = async () => {
   return client;
 };
 
+// Runs fn(client) in one transaction: committed if it returns, rolled back if it throws
+export const transaction = async (fn) => {
+  const client = await getClient();
+  try {
+    await client.query('BEGIN');
+    const result = await fn(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+};
+
 export default {
   query,
   getClient,
+  transaction,
   pool
 };

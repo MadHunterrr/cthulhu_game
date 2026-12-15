@@ -1,4 +1,4 @@
-# Only package*.json, server/ and client/ go into the image (see Dockerfile)
+# Only package*.json, server/, client/ and the reset link script go into the image (see Dockerfile)
 .git
 .github
 .vscode
@@ -9,5 +9,6 @@ uploads
 backups
 tests
 docs
-scripts
+scripts/*
+!scripts/password-reset-link.js
 *.log

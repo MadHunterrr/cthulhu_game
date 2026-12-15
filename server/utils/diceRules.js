@@ -16,7 +16,7 @@ const MAX_MULTIPLIER = 100;
 export const MAX_CHECK_VALUE = 200;
 export const MAX_EXTRA_DICE = 2;
 
-const rollDie = (sides, random = Math.random) => Math.floor(random() * sides) + 1;
+export const rollDie = (sides, random = Math.random) => Math.floor(random() * sides) + 1;
 
 // One die of the room's buttons: { diceType: 'd20', result }
 export const rollSingle = (sides, random = Math.random) => ({

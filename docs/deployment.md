@@ -160,6 +160,16 @@ server {
         proxy_read_timeout 1h;
         proxy_send_timeout 1h;
     }
+
+    # World and room archives come with their pictures: up to 100 MB (see Archives below)
+    location = /api/worlds/import {
+        client_max_body_size 101m;
+        proxy_pass http://127.0.0.1:3000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 5m;
+    }
 }
 ```
 
@@ -217,6 +227,33 @@ docker compose exec -T db pg_restore -U postgres -d cthulhu_vtt --clean --if-exi
 docker compose run --rm --no-deps -T app sh -c 'rm -rf /data/uploads/* && tar -C /data -xzf -' < /var/backups/cthulhu-vtt/<date-time>/uploads.tar.gz
 docker compose start app
 ```
+
+## Forgotten passwords
+
+The administrator makes a one-time link for a player who forgot their password:
+
+```bash
+npm run user:reset-link -- <name or email>                        # systemd
+docker compose exec app npm run user:reset-link -- <name or email>  # Docker Compose
+```
+
+Give the link to the player in private: whoever opens it can choose the account's password. It
+works once, for `PASSWORD_RESET_TTL_MINUTES` (60 by default), and a new link replaces the old one.
+The link starts with `PUBLIC_URL`, so set it to the address players open (for example
+`https://cthulhu.example.com`).
+
+To let players do it themselves, set a mail server too: `SMTP_HOST`, `SMTP_PORT` (587 by default),
+`SMTP_SECURE` (`true` for port 465), `SMTP_USER`, `SMTP_PASSWORD` and `MAIL_FROM`. With these and
+`PUBLIC_URL` the sign-in form offers "Forgot your password?", which mails the link to the
+account's address. The answer is the same whether or not the account exists. One client address
+may ask for 5 letters an hour, and one account gets at most 3 an hour.
+
+## Archives
+
+The Keeper can export a world or a room with its pictures to one file and import it on another
+server (see [room-configuration.md](room-configuration.md#archives)). An import may be up to 100 MB:
+behind nginx, the `location = /api/worlds/import` block (above) allows it; without that block,
+large imports fail with 413.
 
 ## Before inviting players
 

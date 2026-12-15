@@ -15,7 +15,7 @@ export default [
     }
   },
   {
-    files: ['server/**/*.js', 'eslint.config.js'],
+    files: ['server/**/*.js', 'scripts/**/*.js', 'eslint.config.js'],
     languageOptions: { globals: globals.node }
   },
   {

@@ -263,6 +263,92 @@ class API {
       method: 'DELETE'
     });
   }
+
+  // A copy of a character as an NPC, in this room or another room of its world (host only).
+  // Returns { character }.
+  async copyCharacter(roomId, characterId, targetRoomId, name = null) {
+    return this.request(`/rooms/${roomId}/characters/${characterId}/copy`, {
+      method: 'POST',
+      body: JSON.stringify({ targetRoomId, ...(name ? { name } : {}) })
+    });
+  }
+
+  // Moves a character to another room of the same world (host only). Returns { character }.
+  async moveCharacter(roomId, characterId, targetRoomId) {
+    return this.request(`/rooms/${roomId}/characters/${characterId}/move`, {
+      method: 'POST',
+      body: JSON.stringify({ targetRoomId })
+    });
+  }
+
+  // Handouts (see server/routes/handouts.routes.js). handout: { title, body, image, everyone,
+  // recipients }
+  async getHandouts(roomId) {
+    return this.request(`/rooms/${roomId}/handouts`);
+  }
+
+  async createHandout(roomId, handout) {
+    return this.request(`/rooms/${roomId}/handouts`, {
+      method: 'POST',
+      body: JSON.stringify(handout)
+    });
+  }
+
+  async updateHandout(roomId, handoutId, handout) {
+    return this.request(`/rooms/${roomId}/handouts/${handoutId}`, {
+      method: 'PUT',
+      body: JSON.stringify(handout)
+    });
+  }
+
+  async deleteHandout(roomId, handoutId) {
+    return this.request(`/rooms/${roomId}/handouts/${handoutId}`, {
+      method: 'DELETE'
+    });
+  }
+
+  async uploadHandoutImage(roomId, file) {
+    return this.uploadImage(`/rooms/${roomId}/handouts/images`, file);
+  }
+
+  // A world or a room as one file (pictures inside), and such a file brought back: as a new
+  // world, or (worldId) as rooms added to one of the host's worlds. Returns { worldId, rooms }.
+  async exportWorld(worldId) {
+    return this.request(`/worlds/${worldId}/export`);
+  }
+
+  async exportRoom(roomId) {
+    return this.request(`/rooms/${roomId}/export`);
+  }
+
+  // archiveText: the archive file's text, sent as it is (it can be large)
+  async importArchive(archiveText, worldId = null) {
+    const query = worldId ? `?worldId=${encodeURIComponent(worldId)}` : '';
+    return this.request(`/worlds/import${query}`, {
+      method: 'POST',
+      body: archiveText
+    });
+  }
+
+  // A forgotten password: what the server offers ({ resetByEmail }), a link asked for by email,
+  // and a new password set with a link's token
+  async getAuthOptions() {
+    return this.request('/auth/options');
+  }
+
+  async requestPasswordReset(login) {
+    return this.request('/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify({ login })
+    });
+  }
+
+  async resetPassword(token, password) {
+    return this.request('/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify({ token, password })
+    });
+  }
 }
 
 export const api = new API();

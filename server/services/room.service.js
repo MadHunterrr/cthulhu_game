@@ -253,7 +253,9 @@ export const getRoomParticipantsWithAnonymous = async (roomId, activeSockets = [
         username: socketInfo.username,
         role: 'guest',
         joined_at: new Date(),
-        isAnonymous: true
+        isAnonymous: true,
+        // Whispers to a guest go to the guest's character
+        characterId: socketInfo.characterId ?? null
       });
     }
   });
@@ -617,12 +619,9 @@ export const createCharacter = async (roomId, userId, characterData, characterTy
 // Reads the stored sheet, builds the new one from it and saves it, all in one
 // transaction: a save that arrives meanwhile waits and then builds on this one.
 // buildData(storedCharacterRow) returns the new character_data (or a promise of it).
-export const updateCharacterFromStored = async (characterId, buildData) => {
-  const client = await db.getClient();
-
-  try {
-    await client.query('BEGIN');
-
+// client: a transaction already open (see db.transaction) to run in, instead of one of its own.
+export const updateCharacterFromStored = async (characterId, buildData, { client: outer = null } = {}) => {
+  const update = async (client) => {
     const current = await client.query(
       'SELECT * FROM characters WHERE id = $1 FOR UPDATE',
       [characterId]
@@ -637,17 +636,34 @@ export const updateCharacterFromStored = async (characterId, buildData) => {
       'UPDATE characters SET character_data = $1, updated_at = clock_timestamp() WHERE id = $2 RETURNING *',
       [await buildData(current.rows[0]), characterId]
     );
-
-    await client.query('COMMIT');
     logger.info('Character updated:', { characterId });
     return result.rows[0];
-  } catch (error) {
-    await client.query('ROLLBACK').catch(() => {});
-    throw error;
-  } finally {
-    client.release();
-  }
+  };
+
+  return outer ? update(outer) : db.transaction(update);
 };
+
+// Moves a character to another room with its new sheet (its portrait copied there). A player's
+// character takes its player along: the account joins the other room. Throws a unique violation
+// (code 23505) if the player already has a character there.
+export const moveCharacter = (characterId, targetRoomId, characterData) =>
+  db.transaction(async (client) => {
+    const result = await client.query(
+      `UPDATE characters SET room_id = $2, character_data = $3, updated_at = clock_timestamp()
+       WHERE id = $1 RETURNING *`,
+      [characterId, targetRoomId, characterData]
+    );
+    const moved = result.rows[0];
+    if (moved && moved.user_id !== null && moved.character_type === 'player') {
+      await client.query(
+        `INSERT INTO room_participants (room_id, user_id, role) VALUES ($1, $2, 'player')
+         ON CONFLICT (room_id, user_id) DO NOTHING`,
+        [targetRoomId, moved.user_id]
+      );
+    }
+    logger.info('Character moved:', { characterId, targetRoomId });
+    return moved || null;
+  });
 
 export const deleteCharacter = async (characterId) => {
   const result = await db.query(

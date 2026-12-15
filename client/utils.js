@@ -77,3 +77,11 @@ export function isTokenExpired(token) {
   const exp = tokenPayload(token)?.exp;
   return typeof exp === 'number' && exp * 1000 <= Date.now();
 }
+
+// After too many wrong passwords or room keys, the server says how long to wait
+// (see server/utils/rateLimit.js). Null for other errors.
+export function tooManyAttemptsMessage(error) {
+  if (error?.code !== 'TOO_MANY_ATTEMPTS') return null;
+  const minutes = Math.max(1, Math.ceil((Number(error.retryAfter) || 60) / 60));
+  return i18n.t('messages.tooManyAttempts', { minutes });
+}

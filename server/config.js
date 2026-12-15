@@ -30,12 +30,34 @@ export const config = {
   // proxy can tell: without this setting all clients behind it would share one limit.
   trustProxy: parseProxyCount(process.env.TRUST_PROXY),
   // Uploaded room images (scene pictures, backgrounds). Must survive restarts and redeploys.
-  uploadsDir: resolve(process.env.UPLOADS_DIR || join(projectRoot, 'uploads'))
+  uploadsDir: resolve(process.env.UPLOADS_DIR || join(projectRoot, 'uploads')),
+  // The address people open the site at (https://vtt.example.org), for links sent to them:
+  // password reset links. Without it links point at http://localhost:PORT.
+  publicUrl: (process.env.PUBLIC_URL || '').trim(),
+  passwordReset: {
+    ttlMinutes: parsePositive(process.env.PASSWORD_RESET_TTL_MINUTES, 60)
+  },
+  // Mail for password reset links that people ask for themselves. Off unless SMTP_HOST,
+  // MAIL_FROM and PUBLIC_URL are set (see services/mail.service.js).
+  mail: {
+    host: (process.env.SMTP_HOST || '').trim(),
+    port: parsePositive(process.env.SMTP_PORT, 587),
+    // true: TLS from the first byte (port 465); false: STARTTLS when the server offers it
+    secure: process.env.SMTP_SECURE === 'true',
+    user: process.env.SMTP_USER || '',
+    password: process.env.SMTP_PASSWORD || '',
+    from: (process.env.MAIL_FROM || '').trim()
+  }
 };
 
 function parseProxyCount(value) {
   const count = Number(value || 0);
   return Number.isInteger(count) && count > 0 ? count : 0;
+}
+
+function parsePositive(value, fallback) {
+  const number = Number(value);
+  return Number.isInteger(number) && number > 0 ? number : fallback;
 }
 
 const MIN_JWT_SECRET_LENGTH = 32;

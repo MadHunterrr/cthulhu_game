@@ -119,7 +119,8 @@ try {
   await page.type('#quick-room-key', room.unique_key);
   await click(page, '#quick-join-btn');
   await page.waitForSelector('#dice-buttons .dice-btn');
-  const listed = () => page.$$eval('#dice-results .roll-result', (els) => els.map((e) => e.textContent));
+  // The roll's own text, without the buttons that may follow it (apply, push, Luck)
+  const listed = () => page.$$eval('#dice-results .roll-result', (els) => els.map((e) => (e.querySelector('.roll-text') || e).textContent));
   const shown = await listed();
   const newest = rolled.at(-1);
   check('H8 the page lists the latest 10 rolls, newest first', shown.length === 10 && shown[0].startsWith('Ghoul') && shown[0].endsWith(`: ${newest.result}`), JSON.stringify(shown));

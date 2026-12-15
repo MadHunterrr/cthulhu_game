@@ -72,6 +72,14 @@ class I18n {
       const key = element.getAttribute('data-i18n-title');
       element.title = this.t(key);
     });
+
+    // The names screen readers read for controls without visible text
+    document.querySelectorAll('[data-i18n-aria-label]').forEach(element => {
+      element.setAttribute('aria-label', this.t(element.getAttribute('data-i18n-aria-label')));
+    });
+
+    // The page's language, for screen readers and hyphenation
+    document.documentElement.lang = this.locale === 'ua' ? 'uk' : 'en';
   }
 
   init() {

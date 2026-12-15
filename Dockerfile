@@ -10,6 +10,8 @@ RUN npm ci --omit=dev && npm cache clean --force
 
 COPY server ./server
 COPY client ./client
+# For docker compose exec app npm run user:reset-link -- <name> (see docs/deployment.md)
+COPY scripts/password-reset-link.js ./scripts/
 
 # Uploaded images live outside the image, on a volume (see docker-compose.yml)
 ENV UPLOADS_DIR=/data/uploads

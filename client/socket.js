@@ -129,6 +129,57 @@ class SocketClient {
     this.socket.emit('dice:roll', { roomId, ...roll, ...(hidden ? { hidden: true } : {}) });
   }
 
+  // What may follow a roll (see server/socket/rolls.handlers.js): pushing a failed check, Luck
+  // spent on a check (level: success, hard_success or extreme_success), a roll applied to a
+  // sheet (a Sanity loss to its character, damage to characterId; armor: less its armor)
+  pushRoll(roomId, rollId) {
+    this.emit('dice:roll', { roomId, push: rollId });
+  }
+
+  spendLuck(roomId, rollId, level) {
+    this.emit('roll:spendLuck', { roomId, rollId, level });
+  }
+
+  applyRoll(roomId, rollId, { characterId = null, armor = false } = {}) {
+    this.emit('roll:apply', { roomId, rollId, ...(characterId ? { characterId } : {}), armor });
+  }
+
+  // The development phase of a character; a new day of play (the host's)
+  developCharacter(roomId, characterId, { recoverLuck = false } = {}) {
+    this.emit('character:develop', { roomId, characterId, recoverLuck });
+  }
+
+  startNewDay(roomId) {
+    this.emit('party:newDay', { roomId });
+  }
+
+  // The order of a fight (the host's): action start, next, previous, add, remove, readied, end
+  updateCombat(roomId, action, extra = {}) {
+    this.emit('combat:update', { roomId, action, ...extra });
+  }
+
+  // The chat: to is { userId } or { characterId } for a whisper
+  sendChat(roomId, body, to = null) {
+    this.emit('chat:send', { roomId, body, ...(to ? { to } : {}) });
+  }
+
+  clearChat(roomId) {
+    this.emit('chat:clear', { roomId });
+  }
+
+  emit(event, data) {
+    if (!this.socket) return;
+    this.socket.emit(event, data);
+  }
+
+  // Listeners for the server's events: one per event and socket (main.js sets them up for each
+  // new socket), so a listener set again replaces the one before
+  listen(event, callback) {
+    if (!this.socket) return;
+    this.socket.off(event);
+    this.socket.on(event, callback);
+  }
+
   // The token for the next connections (after a reconnect): a renewed session's
   updateToken(token) {
     if (this.socket) this.socket.auth = { token };

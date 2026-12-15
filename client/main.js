@@ -4,9 +4,16 @@ import { i18n } from './i18n.js';
 import { roomEditor } from './roomEditor.js';
 import { characterSheet } from './characterSheet.js';
 import { worldManager } from './worldManager.js';
-import { escapeHtml, isTokenExpired, tokenPayload, debugLog } from './utils.js';
+import { escapeHtml, isTokenExpired, tokenPayload, debugLog, tooManyAttemptsMessage } from './utils.js';
 import { showMessage, setupMessageSeeThrough, confirmDialog } from './dialogs.js';
-import { describeRoll, hiddenRollChosen } from './rolls.js';
+import { hiddenRollChosen } from './rolls.js';
+import { displayRollResult, showDiceHistory, updateRollInList, clearDiceResults } from './rollLog.js';
+import { setRoomState, clearRoomState } from './roomState.js';
+import { setupPlayToolListeners, showRoomPlayTools, resetPlayTools } from './playTools.js';
+import { setupPasswordReset } from './passwordReset.js';
+import { exportRoomArchive } from './archives.js';
+import { guestTokenStorageKey, keptGuestTokens } from './guestTokens.js';
+import { setupAccountPanel, clearAccountForm } from './account.js';
 
 // State
 let currentUser = null;
@@ -46,13 +53,17 @@ function init() {
   setupMessageSeeThrough();
   // The room's Scenes / Player Cards tabs work from the start, not only once a room has loaded
   characterSheet.bindPageListeners();
+  // A password reset link opens its form instead of the session kept in this browser
+  const openedResetLink = setupPasswordReset({ showAuthSection, isSignedIn: () => Boolean(token) });
   // Don't call setupSocketListeners here - it will be called after socket connects
 
   // Check for stored token
   const storedToken = localStorage.getItem('token');
   const storedUser = localStorage.getItem('user');
 
-  if (storedToken && isTokenExpired(storedToken)) {
+  if (openedResetLink) {
+    // The form is on screen (see passwordReset.js)
+  } else if (storedToken && isTokenExpired(storedToken)) {
     localStorage.removeItem('token');
     localStorage.removeItem('user');
     showAuthSection();
@@ -125,14 +136,6 @@ function setupQuickJoinListeners() {
   });
 }
 
-// After too many wrong passwords or room keys, the server says how long to wait
-// (see server/utils/rateLimit.js). Null for other errors.
-function tooManyAttemptsMessage(error) {
-  if (error?.code !== 'TOO_MANY_ATTEMPTS') return null;
-  const minutes = Math.max(1, Math.ceil((Number(error.retryAfter) || 60) / 60));
-  return i18n.t('messages.tooManyAttempts', { minutes });
-}
-
 async function handleQuickJoin() {
   const nickname = document.getElementById('quick-nickname').value.trim();
   const roomKey = document.getElementById('quick-room-key').value.trim().toUpperCase();
@@ -195,41 +198,6 @@ async function handleQuickJoin() {
       : (tooManyAttemptsMessage(error) || error.message || i18n.t('messages.failedToJoinRoom'));
     showMessage(message, 'error');
   }
-}
-
-// Guest tokens are kept in localStorage under guestToken:<room key>:<nickname>. A room's key
-// may change: a token kept under an old key still proves which character is the guest's
-// (see the server's findOwnGuestCharacter), so a join sends all of the nickname's tokens.
-const GUEST_TOKEN_PREFIX = 'guestToken:';
-const MAX_GUEST_TOKENS_SENT = 20;
-
-function guestTokenStorageKey(roomKey, nickname) {
-  return `${GUEST_TOKEN_PREFIX}${roomKey}:${nickname}`;
-}
-
-// [{ storageKey, token }]: the tokens this browser keeps for the nickname, in any room.
-// Expired ones are dropped on the way.
-function keptGuestTokens(nickname) {
-  const storageKeys = [];
-  for (let i = 0; i < localStorage.length; i++) {
-    const storageKey = localStorage.key(i);
-    if (!storageKey?.startsWith(GUEST_TOKEN_PREFIX)) continue;
-    // A room key has no colon; a nickname may
-    const rest = storageKey.slice(GUEST_TOKEN_PREFIX.length);
-    const colon = rest.indexOf(':');
-    if (colon > 0 && rest.slice(colon + 1) === nickname) storageKeys.push(storageKey);
-  }
-
-  const kept = [];
-  for (const storageKey of storageKeys) {
-    const token = localStorage.getItem(storageKey);
-    if (!token || isTokenExpired(token)) {
-      localStorage.removeItem(storageKey);
-    } else {
-      kept.push({ storageKey, token });
-    }
-  }
-  return kept.slice(-MAX_GUEST_TOKENS_SENT);
 }
 
 // Auth listeners
@@ -370,13 +338,28 @@ function setupRoomListeners() {
   document.getElementById('create-world-btn').addEventListener('click', () => {
     worldManager.createWorld();
   });
+  document.getElementById('import-archive-btn').addEventListener('click', () => {
+    worldManager.importArchive(null);
+  });
   document.getElementById('create-room-btn').addEventListener('click', handleCreateRoom);
   document.getElementById('leave-room-btn').addEventListener('click', handleLeaveRoom);
   document.getElementById('delete-room-btn').addEventListener('click', handleDeleteRoom);
   document.getElementById('new-room-key-btn').addEventListener('click', handleNewRoomKey);
-  document.getElementById('change-password-btn').addEventListener('click', handleChangePassword);
-  document.getElementById('delete-account-btn').addEventListener('click', handleDeleteAccount);
-  document.getElementById('sign-out-everywhere-btn').addEventListener('click', handleSignOutEverywhere);
+  setupAccountPanel({
+    onNewToken: (newToken) => {
+      token = newToken;
+      localStorage.setItem('token', token);
+      api.setToken(token);
+      socket.connect(token);
+      setupSocketListeners();
+    },
+    onSignedOut: ({ showLogin }) => {
+      localStorage.removeItem('token');
+      localStorage.removeItem('user');
+      resetToSignedOut();
+      if (showLogin) showAuthSection();
+    }
+  });
   document.getElementById('dice-expression-btn').addEventListener('click', handleRollExpression);
   document.getElementById('dice-expression-input').addEventListener('keydown', (e) => {
     if (e.key === 'Enter') handleRollExpression();
@@ -491,12 +474,16 @@ function renderRooms() {
     roomEl.className = 'room-item';
     roomEl.innerHTML = `
       <span>${escapeHtml(room.name)}</span>
-      <button class="join-room-btn" data-room-id="${escapeHtml(room.id)}">${escapeHtml(i18n.t('rooms.joinButton'))}</button>
+      <span class="room-item-actions">
+        <button class="btn-small export-room-btn" title="${escapeHtml(i18n.t('archives.exportRoomTitle'))}">${escapeHtml(i18n.t('archives.export'))}</button>
+        <button class="join-room-btn" data-room-id="${escapeHtml(room.id)}">${escapeHtml(i18n.t('rooms.joinButton'))}</button>
+      </span>
     `;
 
     // Add listener directly to avoid memory leaks
     const joinBtn = roomEl.querySelector('.join-room-btn');
     joinBtn.onclick = () => handleJoinRoom(room.id);
+    roomEl.querySelector('.export-room-btn').onclick = () => exportRoomArchive(room);
 
     roomsList.appendChild(roomEl);
   });
@@ -645,89 +632,6 @@ function showRoomKey(roomKey) {
   setupCopyButton(roomKey);
 }
 
-// ---- Account ----
-
-function clearAccountForm() {
-  for (const id of ['current-password', 'new-password', 'new-password-repeat', 'delete-account-password']) {
-    const input = document.getElementById(id);
-    if (input) input.value = '';
-  }
-}
-
-// A new password ends every session of the account; this page goes on with the new token
-async function handleChangePassword() {
-  const currentPassword = document.getElementById('current-password').value;
-  const newPassword = document.getElementById('new-password').value;
-  const repeated = document.getElementById('new-password-repeat').value;
-
-  if (!currentPassword || !newPassword) {
-    showMessage(i18n.t('account.fillPasswords'), 'error');
-    return;
-  }
-  if (newPassword !== repeated) {
-    showMessage(i18n.t('account.passwordsDiffer'), 'error');
-    return;
-  }
-
-  // The server ends this page's connection too, along with the old session
-  socket.endingSession = true;
-  try {
-    const response = await api.changePassword(currentPassword, newPassword);
-    token = response.token;
-    localStorage.setItem('token', token);
-    api.setToken(token);
-    socket.connect(token);
-    setupSocketListeners();
-    clearAccountForm();
-    showMessage(i18n.t('account.passwordChanged'), 'success');
-  } catch (error) {
-    showMessage(tooManyAttemptsMessage(error) || error.message || i18n.t('account.failedToChangePassword'), 'error');
-  } finally {
-    socket.endingSession = false;
-  }
-}
-
-async function handleDeleteAccount() {
-  const password = document.getElementById('delete-account-password').value;
-  if (!password) {
-    showMessage(i18n.t('account.enterPassword'), 'error');
-    return;
-  }
-  if (!(await confirmDialog(i18n.t('account.deleteConfirm'), { danger: true }))) return;
-
-  socket.endingSession = true;
-  try {
-    await api.deleteAccount(password);
-    localStorage.removeItem('token');
-    localStorage.removeItem('user');
-    resetToSignedOut();
-    showMessage(i18n.t('account.deleted'), 'success');
-  } catch (error) {
-    showMessage(tooManyAttemptsMessage(error) || error.message || i18n.t('account.failedToDelete'), 'error');
-  } finally {
-    socket.endingSession = false;
-  }
-}
-
-// Ends every session of the account, on every device: this page signs out too
-async function handleSignOutEverywhere() {
-  if (!(await confirmDialog(i18n.t('account.signOutEverywhereConfirm')))) return;
-
-  socket.endingSession = true;
-  try {
-    await api.signOutEverywhere();
-    localStorage.removeItem('token');
-    localStorage.removeItem('user');
-    resetToSignedOut();
-    showAuthSection();
-    showMessage(i18n.t('account.signedOutEverywhere'), 'success');
-  } catch (error) {
-    showMessage(error.message || i18n.t('account.failedToSignOutEverywhere'), 'error');
-  } finally {
-    socket.endingSession = false;
-  }
-}
-
 function handleRollDice(diceValue) {
   if (!currentRoom) return;
 
@@ -784,14 +688,24 @@ function setupSocketListeners() {
       showMessage(i18n.t('messages.roomKeyElementNotFound'), 'error');
     }
 
+    // Initialize room editor for all users with config
+    const isHost = Boolean(!isAnonymous && currentUser && data.room.host_id === currentUser.id);
+
+    // Who this page is in the room, for the dice results' buttons, the chat, the fight...
+    setRoomState({
+      room: data.room,
+      isHost,
+      userId: isAnonymous || !currentUser ? null : currentUser.id,
+      guestCharacterId: isAnonymous ? guestCharacterId : null,
+      participants: data.participants
+    });
+
     updateParticipants(data.participants);
     showDiceHistory(data.diceHistory);
+    showRoomPlayTools(data);
 
     // Setup copy button with error handling
     setupCopyButton(data.room.unique_key);
-    
-    // Initialize room editor for all users with config
-    const isHost = !isAnonymous && currentUser && data.room.host_id === currentUser.id;
     debugLog('Initializing roomEditor - isHost:', isHost, 'hasConfig:', !!data.config);
     
     // Show clear dice button for host
@@ -859,13 +773,15 @@ function setupSocketListeners() {
     displayRollResult(data);
   });
 
+  // A roll shown before changed: pushed, Luck spent on it, applied to a sheet
+  socket.listen('dice:update', updateRollInList);
+
   socket.onClearDiceResults(() => {
     debugLog('Clear dice results received');
-    const resultsDiv = document.getElementById('dice-results');
-    if (resultsDiv) {
-      resultsDiv.innerHTML = '';
-    }
+    clearDiceResults();
   });
+
+  setupPlayToolListeners();
 
   socket.onDicePermissionChanged((data) => {
     updateDicePermissionUI(data.allowClientDiceRolls);
@@ -882,6 +798,7 @@ function setupSocketListeners() {
   });
 
   socket.onParticipantsUpdate((data) => {
+    setRoomState({ participants: data.participants });
     updateParticipants(data.participants);
     if (roomEditor && roomEditor.currentRoom) {
       roomEditor.setParticipants(data.participants);
@@ -978,6 +895,8 @@ function resetRoomView() {
   document.getElementById('participants-list').innerHTML = '';
   document.getElementById('dice-results').innerHTML = '';
   showHiddenRollControl(false);
+  clearRoomState();
+  resetPlayTools();
 }
 
 function showRoomView(isHost = false) {
@@ -1112,98 +1031,6 @@ function updateParticipants(participants) {
     `;
     list.appendChild(li);
   });
-}
-
-// The list shows the latest rolls, newest first: as many as the server sends on entering a room
-// (DICE_HISTORY_SIZE in server/services/dice.service.js)
-const DICE_RESULTS_SHOWN = 10;
-
-function addRollToList(data) {
-  const resultsDiv = document.getElementById('dice-results');
-  const resultEl = document.createElement('div');
-  resultEl.className = `roll-result ${data.resultType || ''}${data.hidden ? ' hidden-roll' : ''}`;
-  resultEl.textContent = describeRoll(data).text;
-  resultsDiv.prepend(resultEl);
-
-  while (resultsDiv.children.length > DICE_RESULTS_SHOWN) {
-    resultsDiv.removeChild(resultsDiv.lastChild);
-  }
-}
-
-function displayRollResult(data) {
-  addRollToList(data);
-  showDiceAnimation(data);
-}
-
-// The room's latest rolls (room:state, oldest first), listed without the animation
-function showDiceHistory(history) {
-  document.getElementById('dice-results').innerHTML = '';
-  (Array.isArray(history) ? history : []).forEach(addRollToList);
-}
-
-// Dice animation queue
-const diceAnimationQueue = [];
-let isShowingDiceAnimation = false;
-
-function showDiceAnimation(data) {
-  // Check if queue is full (max 4)
-  if (diceAnimationQueue.length >= 4) {
-    return; // Don't add to queue if already 4 waiting
-  }
-  
-  // Add to queue
-  diceAnimationQueue.push(data);
-  
-  // Start processing queue if not already showing animation
-  if (!isShowingDiceAnimation) {
-    processNextDiceAnimation();
-  }
-}
-
-function processNextDiceAnimation() {
-  // Check if queue is empty
-  if (diceAnimationQueue.length === 0) {
-    isShowingDiceAnimation = false;
-    return;
-  }
-  
-  isShowingDiceAnimation = true;
-  const data = diceAnimationQueue.shift(); // Get first item from queue
-  
-  const overlay = document.getElementById('dice-roll-overlay');
-  const resultText = overlay.querySelector('.dice-result-text');
-  
-  if (!overlay || !resultText) {
-    processNextDiceAnimation(); // Try next in queue
-    return;
-  }
-  
-  resultText.textContent = describeRoll(data).short;
-  overlay.dataset.level = data.resultType || '';
-  
-  // Reset animation by removing classes and forcing reflow
-  overlay.classList.remove('show');
-  overlay.classList.add('hidden');
-  
-  // Force reflow to reset all animations
-  void overlay.offsetHeight;
-  
-  // Show overlay with animation
-  overlay.classList.remove('hidden');
-  // Use setTimeout to ensure class is removed before adding
-  setTimeout(() => {
-    overlay.classList.add('show');
-  }, 10);
-  
-  // Hide after 1 second and process next
-  setTimeout(() => {
-    overlay.classList.remove('show');
-    setTimeout(() => {
-      overlay.classList.add('hidden');
-      // Process next animation in queue
-      processNextDiceAnimation();
-    }, 200); // Wait for fade out animation
-  }, 1000);
 }
 
 function setupCopyButton(roomKey) {

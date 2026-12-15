@@ -109,7 +109,13 @@ export const limits = {
   // Registrations from one address (also used to find out which names are taken)
   register: createLimiter({ max: 20, windowMs: 60 * MINUTE }),
   // Wrong room keys from one address
-  roomKey: createLimiter({ max: 20, windowMs: 15 * MINUTE })
+  roomKey: createLimiter({ max: 20, windowMs: 15 * MINUTE }),
+  // Password reset letters asked for from one address
+  resetMail: createLimiter({ max: 5, windowMs: 60 * MINUTE }),
+  // Password reset letters sent to one account (from any addresses): a mailbox is not flooded
+  resetMailAccount: createLimiter({ max: 3, windowMs: 60 * MINUTE }),
+  // Wrong or expired password reset links from one address
+  resetLink: createLimiter({ max: 20, windowMs: 15 * MINUTE })
 };
 
 // A person usually has a whole IPv6 /64 network, so IPv6 addresses are counted per /64

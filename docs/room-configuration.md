@@ -13,6 +13,7 @@ Each room has a JSON configuration stored in the database with:
 - **Scenes**: Top-level locations (e.g., "City", "Mansion", "Forest")
 - **SubScenes**: Specific areas within scenes (e.g., "Police Station", "Evidence Room")
 - **Resources**: Image URLs displayed for each subscene (maps, evidence photos, etc.)
+- **Fog of war**: Parts of a subscene's picture the players see (see Fog of War below)
 
 ### Editor Mode (Host Only)
 Game hosts have access to a powerful editor interface:
@@ -98,6 +99,79 @@ get the same scene when the server starts.
 The page creating the room names them in its language: `POST /api/rooms` takes an optional
 `firstSceneNames: { "scene": "...", "subScene": "..." }` (each 1–100 characters). Without it,
 and for the older rooms, they are "Default Scene" and "Main".
+
+### Fog of War
+
+A subscene may carry fog over its picture:
+
+```json
+"fog": { "enabled": true, "revealed": [{ "x": 0.1, "y": 0.2, "w": 0.3, "h": 0.25 }] }
+```
+
+With `enabled`, players see only the `revealed` rectangles of the picture; the host sees the
+rest dimmed. `x`, `y`, `w` and `h` are fractions of the picture's width and height (0 to 1),
+so the fog fits the picture at any size. The host edits it with the tools above the picture:
+fog on and off, reveal or cover by dragging a rectangle, reveal all, cover all. The server keeps
+at most 500 rectangles per subscene and sends players only well-formed ones
+(`sanitizeFog` in `server/services/visibility.service.js`).
+
+The fog hides the picture on screen only. The picture file is not cut, so a player who opens the
+page's code can still find it: a secret map belongs in a scene players cannot see yet.
+
+## Beyond the Config
+
+These belong to the room but are not part of its config:
+
+- **Handouts** (table `handouts`): a title, a text and a picture (`/uploads/rooms/<id>/handouts/`),
+  shown to everyone (`everyone`), to the players of some characters (`recipients`, players'
+  characters of the room only) or to nobody yet. Players get only those shown to them.
+- **Chat** (table `chat_messages`): the latest 200 messages of a room are kept, and a page entering
+  gets the latest 50 it may read. A whisper (`to_user_id` or `to_character_id`) is read by its
+  sender and the one it is for only, not by the host.
+- **The fight** (`rooms.combat`): `{ round, turn, order: [{ id, characterId, name, dex, readied }] }`,
+  sorted by DEX (a readied firearm counts 50 more), or `null` when there is no fight.
+
+### Handout Endpoints
+
+All at `/api/rooms/:roomId/handouts`, with a player's, guest's or host's token:
+
+| Request | Who | Does |
+| --- | --- | --- |
+| `GET /` | anyone in the room | `{ handouts }`: all for the host (with `everyone` and `recipients`), those shown to them for others |
+| `POST /images` | host | a picture (the file as the body, at most 10 MB): `201 { url }` |
+| `POST /` | host | `{ title, body, image, everyone, recipients }`: `201 { handout }` |
+| `PUT /:handoutId` | host | the same fields: `{ handout }` |
+| `DELETE /:handoutId` | host | removes it |
+
+Pages in the room hear of each change: a player gets `handout:shown` (`isNew` when it was not
+shown to them before) or `handout:hidden`, the host's pages `handouts:changed`.
+
+### Archives
+
+`GET /api/rooms/:roomId/export` (a room) and `GET /api/worlds/:worldId/export` (a world with its
+rooms), the host's, answer with one file:
+
+```json
+{
+  "format": "cthulhu-vtt-archive",
+  "version": 1,
+  "exportedAt": "2026-12-15T20:00:00.000Z",
+  "world": { "name": "Arkham" },
+  "rooms": [{
+    "name": "Library",
+    "config": { "scenes": [ ... pictures as data: URLs, tokens left out ... ] },
+    "characters": [{ "ref": 12, "type": "player", "data": { ... portrait as a data: URL ... } }],
+    "handouts": [{ "title": "A letter", "body": "...", "image": "data:image/png;base64,...", "everyone": false, "recipients": [12] }]
+  }]
+}
+```
+
+`world` is `null` for a room. `POST /api/worlds/import` takes such a file as its body (at most
+100 MB, read only after the token is checked) and answers `201 { world, rooms }`. With
+`?worldId=` the rooms go into one of the host's worlds; without it a world archive becomes a new
+world, and a room archive a room of no world. Every character comes in as the host's NPC, and a
+handout's `recipients` point at the new characters. An import that fails half way leaves nothing
+behind.
 
 ## API Endpoints
 
@@ -283,8 +357,9 @@ await roomEditor.saveConfig();
 
 ## Migration
 
-The `config` column comes from `server/db/migrations/002_add_room_config.sql`, and
-`config_revision` from `009_config_revision_and_rolls.sql`. A database made by an older version
+The `config` column comes from `server/db/migrations/002_add_room_config.sql`,
+`config_revision` from `009_config_revision_and_rolls.sql`, and `combat`, `handouts` and
+`chat_messages` from `010_play_tools.sql`. A database made by an older version
 gets them, like every other change to the tables, from `npm run db:setup` (see the README).
 
 ## Best Practices
@@ -298,7 +373,5 @@ gets them, like every other change to the tables, from `npm run db:setup` (see t
 
 Planned features:
 - Background color/image customization
-- Image upload directly in editor
 - Scene templates
-- Import/Export configurations
 - Scene sharing between rooms

@@ -2,6 +2,7 @@ import express from 'express';
 import * as roomService from '../services/room.service.js';
 import * as worldService from '../services/world.service.js';
 import * as imageService from '../services/image.service.js';
+import * as archiveService from '../services/archive.service.js';
 import { authenticateToken, authenticateUserOrGuest } from '../middleware/auth.middleware.js';
 import { HTTP_STATUS, SOCKET_EVENTS } from '../utils/constants.js';
 import { logger } from '../utils/logger.js';
@@ -18,6 +19,9 @@ import {
   playerScenesUpdate
 } from '../services/visibility.service.js';
 import { validateChanges, applyChanges } from '../utils/characterChanges.js';
+import {
+  isPlainObject, loadEditableCharacter, loadRoomAccess, parseId, readImageBody, requireHost, sendError, sendImageError
+} from '../middleware/room.middleware.js';
 
 const router = express.Router();
 
@@ -27,16 +31,6 @@ const MAX_ROOM_NAME_LENGTH = 100;
 const MAX_GUEST_TOKENS = 20;
 const MAX_TOKEN_LENGTH = 2000;
 const CHARACTER_TYPES = ['player', 'npc'];
-
-const parseId = (value) => {
-  const id = Number(value);
-  return Number.isInteger(id) && id > 0 ? id : null;
-};
-
-const isPlainObject = (value) =>
-  value !== null && typeof value === 'object' && !Array.isArray(value);
-
-const sendError = (res, status, error, extra = {}) => res.status(status).json({ error, ...extra });
 
 // A room key is the room's password, so wrong keys are limited per address (see
 // utils/rateLimit.js). Counts the attempt and returns the address, whose attempt is given
@@ -58,87 +52,6 @@ const broadcastCharacterSafe = (room, event, character) => {
   } catch (error) {
     logger.error(`Failed to broadcast ${event}:`, error);
   }
-};
-
-// Loads the room from :roomId and checks that the caller belongs to it.
-// Sets req.room and req.viewer = { isHost, userId, characterId }.
-const loadRoomAccess = async (req, res, next) => {
-  try {
-    const roomId = parseId(req.params.roomId);
-    const room = roomId ? await roomService.getRoomById(roomId) : null;
-    if (!room) {
-      return sendError(res, HTTP_STATUS.NOT_FOUND, 'Room not found');
-    }
-
-    if (req.guest) {
-      if (req.guest.roomId !== room.id) {
-        return sendError(res, HTTP_STATUS.FORBIDDEN, 'Access denied');
-      }
-      req.viewer = { isHost: false, userId: null, characterId: req.guest.characterId };
-    } else {
-      const isHost = room.host_id === req.user.id;
-      if (!isHost && !(await roomService.isUserInRoom(room.id, req.user.id))) {
-        return sendError(res, HTTP_STATUS.FORBIDDEN, 'Access denied');
-      }
-      req.viewer = { isHost, userId: req.user.id, characterId: null };
-    }
-
-    req.room = room;
-    next();
-  } catch (error) {
-    logger.error('Room access check error:', error);
-    sendError(res, HTTP_STATUS.INTERNAL_SERVER_ERROR, 'Failed to check room access');
-  }
-};
-
-const requireHost = (req, res, next) => {
-  if (!req.viewer?.isHost) {
-    return sendError(res, HTTP_STATUS.FORBIDDEN, 'Only the host can do this');
-  }
-  next();
-};
-
-// Loads :characterId of the room into req.character; the host may edit any character
-// in the room, a player only their own
-const loadEditableCharacter = async (req, res, next) => {
-  try {
-    const characterId = parseId(req.params.characterId);
-    const character = characterId
-      ? await roomService.getCharacterInRoom(characterId, req.room.id)
-      : null;
-    if (!character) {
-      return sendError(res, HTTP_STATUS.NOT_FOUND, 'Character not found');
-    }
-
-    const isOwner = req.guest
-      ? req.guest.characterId === character.id
-      : character.user_id === req.user.id;
-    if (!req.viewer.isHost && !isOwner) {
-      return sendError(res, HTTP_STATUS.FORBIDDEN, 'Access denied');
-    }
-
-    req.character = character;
-    next();
-  } catch (error) {
-    logger.error('Character access check error:', error);
-    sendError(res, HTTP_STATUS.INTERNAL_SERVER_ERROR, 'Failed to check character access');
-  }
-};
-
-// An uploaded image: the file itself is the request body (see image.service.js)
-const rawImageBody = express.raw({ type: () => true, limit: imageService.MAX_IMAGE_BYTES });
-const readImageBody = (req, res, next) => rawImageBody(req, res, (error) => {
-  if (!error) return next();
-  if (error.type === 'entity.too.large') return sendError(res, 413, 'Image is too large');
-  sendError(res, HTTP_STATUS.BAD_REQUEST, 'Invalid upload');
-});
-
-const sendImageError = (res, error, logLabel) => {
-  if (error instanceof imageService.ImageError) {
-    return sendError(res, error.status, error.message);
-  }
-  logger.error(logLabel, error);
-  sendError(res, HTTP_STATUS.INTERNAL_SERVER_ERROR, 'Failed to save image');
 };
 
 // The guest tokens a page keeps for this nickname, from every key the room had (guestTokens),
@@ -504,6 +417,107 @@ router.delete('/:roomId/characters/:characterId', loadRoomAccess, requireHost, a
   }
 });
 
+const MAX_CHARACTER_NAME_LENGTH = 100;
+
+// The other room of a character's copy or move (body.targetRoomId): one of the host's rooms in
+// the same world; for a copy, the room itself too. Null (after answering) if it is not one.
+const targetRoomOf = async (req, res, { allowSame }) => {
+  const targetRoomId = parseId(req.body?.targetRoomId);
+  if (!targetRoomId) {
+    sendError(res, HTTP_STATUS.BAD_REQUEST, 'Invalid room');
+    return null;
+  }
+  if (targetRoomId === req.room.id) {
+    if (allowSame) return req.room;
+    sendError(res, HTTP_STATUS.BAD_REQUEST, 'Choose another room');
+    return null;
+  }
+  const target = await roomService.getRoomById(targetRoomId);
+  if (!target || target.host_id !== req.user.id) {
+    sendError(res, HTTP_STATUS.NOT_FOUND, 'Room not found');
+    return null;
+  }
+  if (!req.room.world_id || target.world_id !== req.room.world_id) {
+    sendError(res, HTTP_STATUS.BAD_REQUEST, 'The rooms are not in the same world');
+    return null;
+  }
+  return target;
+};
+
+// The character of :characterId, or null (after answering)
+const roomCharacterOf = async (req, res) => {
+  const characterId = parseId(req.params.characterId);
+  const character = characterId ? await roomService.getCharacterInRoom(characterId, req.room.id) : null;
+  if (!character) sendError(res, HTTP_STATUS.NOT_FOUND, 'Character not found');
+  return character;
+};
+
+// A copy of a character as an NPC (the host's), in this room or another room of its world.
+// { targetRoomId, name } (name: the copy's, optional)
+router.post('/:roomId/characters/:characterId/copy', loadRoomAccess, requireHost, async (req, res) => {
+  try {
+    const character = await roomCharacterOf(req, res);
+    if (!character) return;
+    const target = await targetRoomOf(req, res, { allowSame: true });
+    if (!target) return;
+
+    const name = typeof req.body.name === 'string' ? req.body.name.trim() : '';
+    if (name.length > MAX_CHARACTER_NAME_LENGTH) return sendError(res, HTTP_STATUS.BAD_REQUEST, 'Invalid character name');
+
+    const data = structuredClone(character.character_data || {});
+    if (!isPlainObject(data.investigatorInfo)) data.investigatorInfo = {};
+    if (name) data.investigatorInfo.name = name;
+    data.investigatorInfo.portrait = await imageService.copyPortraitTo(req.room.id, target.id, data.investigatorInfo.portrait);
+
+    const created = await roomService.createCharacter(target.id, req.user.id, data, 'npc');
+    await broadcastCharacterSafe(target, 'character:created', created);
+    res.status(HTTP_STATUS.CREATED).json({ character: created });
+  } catch (error) {
+    logger.error('Copy character error:', error);
+    sendError(res, HTTP_STATUS.INTERNAL_SERVER_ERROR, 'Failed to copy the character');
+  }
+});
+
+// Moves a character to another room of its world (the host's). A player's character takes its
+// player along; a guest's cannot move (the guest's session is for this room). { targetRoomId }
+router.post('/:roomId/characters/:characterId/move', loadRoomAccess, requireHost, async (req, res) => {
+  try {
+    const character = await roomCharacterOf(req, res);
+    if (!character) return;
+    if (character.user_id === null && character.character_type === 'player') {
+      return sendError(res, HTTP_STATUS.BAD_REQUEST, 'A guest\'s character cannot move');
+    }
+    const target = await targetRoomOf(req, res, { allowSame: false });
+    if (!target) return;
+
+    const data = structuredClone(character.character_data || {});
+    if (isPlainObject(data.investigatorInfo)) {
+      data.investigatorInfo.portrait = await imageService.copyPortraitTo(req.room.id, target.id, data.investigatorInfo.portrait);
+    }
+
+    let moved;
+    try {
+      moved = await roomService.moveCharacter(character.id, target.id, data);
+    } catch (error) {
+      if (error.code === '23505') return sendError(res, HTTP_STATUS.CONFLICT, 'They already have a character in that room');
+      throw error;
+    }
+    if (!moved) return sendError(res, HTTP_STATUS.NOT_FOUND, 'Character not found');
+
+    imageService.pruneRoomPortraitsSafe(req.room.id);
+    try {
+      getIO().to(roomChannel(req.room.id)).emit('character:deleted', { characterId: character.id });
+    } catch (error) {
+      logger.error('Failed to broadcast a character move:', error);
+    }
+    await broadcastCharacterSafe(target, 'character:created', moved);
+    res.json({ character: moved });
+  } catch (error) {
+    logger.error('Move character error:', error);
+    sendError(res, HTTP_STATUS.INTERNAL_SERVER_ERROR, 'Failed to move the character');
+  }
+});
+
 // Create a new room
 router.post('/', async (req, res) => {
   try {
@@ -640,6 +654,17 @@ router.post('/:roomId/key', loadRoomAccess, requireHost, async (req, res) => {
   } catch (error) {
     logger.error('Change room key error:', error);
     sendError(res, HTTP_STATUS.INTERNAL_SERVER_ERROR, 'Failed to change the room key');
+  }
+});
+
+// The room as one file: scenes, characters and handouts, pictures included (host only; see
+// services/archive.service.js). Imported with POST /api/worlds/import.
+router.get('/:roomId/export', loadRoomAccess, requireHost, async (req, res) => {
+  try {
+    res.json(await archiveService.exportRooms([req.room]));
+  } catch (error) {
+    logger.error('Export room error:', error);
+    sendError(res, HTTP_STATUS.INTERNAL_SERVER_ERROR, 'Failed to export the room');
   }
 });
 

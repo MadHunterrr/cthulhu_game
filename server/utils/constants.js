@@ -45,6 +45,27 @@ export const SOCKET_EVENTS = {
   // Dice rolling
   ROLL_DICE: 'dice:roll',
   ROLL_RESULT: 'dice:result',
+  // Server → the room: a roll shown before changed (pushed, Luck spent on it, applied to a
+  // sheet); pages put it in place of the old one, found by its id
+  ROLL_UPDATE: 'dice:update',
+  // Client → server: spend Luck on a check, apply a roll to a sheet, the development phase, a
+  // new day of play (see socket/rolls.handlers.js)
+  SPEND_LUCK: 'roll:spendLuck',
+  APPLY_ROLL: 'roll:apply',
+  DEVELOP_CHARACTER: 'character:develop',
+  NEW_DAY: 'party:newDay',
+  // The order of a fight: the host changes it (combat:update), the room gets it (combat:state)
+  COMBAT_UPDATE: 'combat:update',
+  COMBAT_STATE: 'combat:state',
+  // The room's chat: a page sends (chat:send), the room or the one whispered to gets it
+  CHAT_SEND: 'chat:send',
+  CHAT_MESSAGE: 'chat:message',
+  CHAT_CLEARED: 'chat:cleared',
+  // Server → players: the Keeper showed them a handout, or took it back
+  HANDOUT_SHOWN: 'handout:shown',
+  HANDOUT_HIDDEN: 'handout:hidden',
+  // Server → the host's pages: the room's handouts changed (on one of them)
+  HANDOUTS_CHANGED: 'handouts:changed',
   CLEAR_DICE_RESULTS: 'dice:clear',
   DICE_PERMISSION_CHANGED: 'dice:permissionChanged',
   TOGGLE_DICE_PERMISSION: 'dice:togglePermission',

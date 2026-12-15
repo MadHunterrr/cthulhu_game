@@ -1,0 +1,215 @@
+/* Rooms and worlds: the lists, and the account panel. The style sheets load in the order index.html lists them. */
+
+/* Room Selection */
+#room-selection {
+  background: #2a2a2a;
+  padding: 30px;
+  border-radius: 8px;
+}
+
+.sheet-remote-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  background: #3a2a12;
+  border-left: 3px solid #d4a017;
+  border-radius: 4px;
+  color: #eee;
+}
+
+.sheet-remote-notice .btn-small {
+  flex-shrink: 0;
+}
+
+.rooms-filter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+  padding: 8px 12px;
+  background: #1a1a1a;
+  border-left: 3px solid #8b0000;
+  border-radius: 4px;
+  color: #ccc;
+}
+
+.room-key-info {
+  margin-top: 30px;
+  padding: 15px;
+  background: #1a1a1a;
+  border-left: 3px solid #8b0000;
+  border-radius: 4px;
+}
+
+.room-key-info p {
+  margin: 0;
+  color: #888;
+}
+
+/* Account: password change and deletion, folded away under the rooms */
+.account-panel {
+  margin-top: 30px;
+  padding: 15px;
+  background: #1a1a1a;
+  border-radius: 4px;
+  color: #ccc;
+}
+
+.account-panel summary {
+  cursor: pointer;
+  font-weight: bold;
+}
+
+.account-form {
+  margin-top: 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 360px;
+}
+
+.account-form h3 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.account-form input {
+  padding: 8px 10px;
+  background: #0f0f0f;
+  color: white;
+  border: 1px solid #444;
+  border-radius: 4px;
+  font-size: 14px;
+}
+
+.account-note {
+  margin: 0;
+  color: #888;
+  font-size: 13px;
+}
+
+.account-danger {
+  padding-top: 15px;
+  border-top: 1px solid #333;
+}
+
+/* World Section */
+.world-controls {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 20px;
+}
+
+.world-controls button {
+  padding: 10px 20px;
+  background: #1a5490;
+  color: white;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  font-weight: bold;
+}
+
+.world-controls button:hover {
+  background: #2468b0;
+}
+
+#world-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 30px;
+}
+
+.world-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 15px;
+  background: #2a2a2a;
+  border: 1px solid #444;
+  border-radius: 4px;
+}
+
+.world-name {
+  font-size: 1.1em;
+  font-weight: bold;
+  color: #e0e0e0;
+}
+
+.world-actions {
+  display: flex;
+  gap: 8px;
+}
+
+/* Room Section */
+.room-controls {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 20px;
+}
+
+.room-controls input {
+  flex: 1;
+  padding: 10px;
+  border: 1px solid #444;
+  background: #1a1a1a;
+  color: #e0e0e0;
+  border-radius: 4px;
+}
+
+.room-controls select {
+  padding: 10px;
+  border: 1px solid #444;
+  background: #1a1a1a;
+  color: #e0e0e0;
+  border-radius: 4px;
+  min-width: 150px;
+}
+
+.room-controls button {
+  padding: 10px 20px;
+  background: #8b0000;
+  color: white;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  font-weight: bold;
+}
+
+.room-controls button:hover {
+  background: #a00000;
+}
+
+#rooms-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.room-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 15px;
+  background: #1a1a1a;
+  border: 1px solid #444;
+  border-radius: 4px;
+}
+
+.room-item button {
+  padding: 8px 16px;
+  background: #8b0000;
+  color: white;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.room-item button:hover {
+  background: #a00000;
+}

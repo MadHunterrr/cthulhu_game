@@ -1,6 +1,7 @@
 // Images are files on disk, not database data:
 //   room images (scene pictures, backgrounds): <uploadsDir>/rooms/<roomId>/<32 hex digits>.<ext>
 //   character portraits:                       <uploadsDir>/rooms/<roomId>/portraits/<32 hex digits>.<ext>
+//   handout pictures:                          <uploadsDir>/rooms/<roomId>/handouts/<32 hex digits>.<ext>
 // served at /uploads/rooms/<roomId>/... A character belongs to one room and is deleted with it,
 // so deleting a room's folder takes everything. The database holds only the addresses.
 // Names are random, so a player can open only the images whose address the server gave them
@@ -25,7 +26,8 @@ export const UNUSED_PORTRAIT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 const PLACES = {
   room: { folder: '', ttlMs: UNUSED_IMAGE_TTL_MS },
-  portrait: { folder: 'portraits', ttlMs: UNUSED_PORTRAIT_TTL_MS }
+  portrait: { folder: 'portraits', ttlMs: UNUSED_PORTRAIT_TTL_MS },
+  handout: { folder: 'handouts', ttlMs: UNUSED_IMAGE_TTL_MS }
 };
 
 const FILE_NAME = /^[0-9a-f]{32}\.(png|jpg|gif|webp|avif|bmp|svg)$/;
@@ -53,6 +55,7 @@ const imageName = (place, roomId, value) => {
 // The file name, if value is the address of one of this room's images / portraits
 export const roomImageName = (roomId, value) => imageName('room', roomId, value);
 export const portraitName = (roomId, value) => imageName('portrait', roomId, value);
+export const handoutImageName = (roomId, value) => imageName('handout', roomId, value);
 
 const ascii = (buffer, start, end) => buffer.toString('latin1', start, end);
 
@@ -279,11 +282,87 @@ export const preparePortrait = async (roomId, characterData) => {
   return characterData;
 };
 
+// A portrait of one room as a file of another (a character copied or moved there). Returns the
+// new address, or '' if url is not one of the first room's portraits or its file is gone.
+export const copyPortraitTo = async (fromRoomId, toRoomId, url) => {
+  const name = portraitName(fromRoomId, url);
+  if (!name) return '';
+  if (fromRoomId === toRoomId) return url;
+  const buffer = await fs.readFile(path.join(placeDir('portrait', fromRoomId), name)).catch(() => null);
+  return buffer ? writeImage('portrait', toRoomId, buffer, name.slice(name.lastIndexOf('.') + 1)) : '';
+};
+
 export const pruneRoomPortraits = async (roomId, { ttlMs } = {}) =>
   prune('portrait', roomId, await roomPortraitNames(roomId), ttlMs);
 
 export const pruneRoomPortraitsSafe = (roomId) =>
   pruneRoomPortraits(roomId).catch((error) => logger.error('Failed to delete unused portraits:', { roomId, error }));
+
+// ---------------------------------------------------------------------------
+// Handout pictures
+// ---------------------------------------------------------------------------
+
+// Names of the picture files the room's handouts use
+const roomHandoutImageNames = async (roomId) => {
+  const { rows } = await db.query('SELECT image FROM handouts WHERE room_id = $1', [roomId]);
+  return new Set(rows.map((row) => handoutImageName(roomId, row.image)).filter(Boolean));
+};
+
+// Saves a picture the host uploaded for a handout and returns its address
+export const saveUploadedHandoutImage = (roomId, buffer) =>
+  saveUpload('handout', roomId, buffer, () => roomHandoutImageNames(roomId));
+
+export const pruneHandoutImages = async (roomId, { ttlMs } = {}) =>
+  prune('handout', roomId, await roomHandoutImageNames(roomId), ttlMs);
+
+export const pruneHandoutImagesSafe = (roomId) =>
+  pruneHandoutImages(roomId).catch((error) => logger.error('Failed to delete unused handout pictures:', { roomId, error }));
+
+// Before a handout is stored from an archive: an inline picture becomes a file of the room, and
+// anything else that is not one of its handout pictures is cleared. Changes handout in place.
+export const prepareHandoutImage = async (roomId, handout) => {
+  const fields = [{ holder: handout, key: 'image' }];
+  await storeInline('handout', roomId, fields);
+  dropForeign('handout', roomId, fields);
+  if (typeof handout.image !== 'string') handout.image = '';
+  return handout;
+};
+
+// ---------------------------------------------------------------------------
+// Archives (see archive.service.js): images as data URLs
+// ---------------------------------------------------------------------------
+
+const MIME_TYPES = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  avif: 'image/avif',
+  bmp: 'image/bmp',
+  svg: 'image/svg+xml'
+};
+
+// One of the room's images as a data URL, or '' if url is not one of them or its file is gone
+export const imageAsDataUrl = async (place, roomId, url) => {
+  const name = imageName(place, roomId, url);
+  if (!name) return '';
+  const buffer = await fs.readFile(path.join(placeDir(place, roomId), name)).catch(() => null);
+  if (!buffer) return '';
+  return `data:${MIME_TYPES[name.slice(name.lastIndexOf('.') + 1)]};base64,${buffer.toString('base64')}`;
+};
+
+const inlineFields = async (place, roomId, fields) => {
+  const read = new Map(); // the same picture used twice is read once
+  for (const { holder, key } of fields) {
+    const url = holder[key];
+    if (!read.has(url)) read.set(url, await imageAsDataUrl(place, roomId, url));
+    holder[key] = read.get(url);
+  }
+};
+
+// The room config's images (in place) and a sheet's portrait as data URLs
+export const inlineRoomImages = (roomId, roomConfig) => inlineFields('room', roomId, roomImageFields(roomConfig));
+export const inlinePortrait = (roomId, characterData) => inlineFields('portrait', roomId, portraitFields(characterData));
 
 // ---------------------------------------------------------------------------
 // Whole rooms
