@@ -1,5 +1,6 @@
 import * as roomService from '../services/room.service.js';
 import * as diceService from '../services/dice.service.js';
+import * as diceRules from '../utils/diceRules.js';
 import { logger } from '../utils/logger.js';
 import { SOCKET_EVENTS } from '../utils/constants.js';
 import { filterRoomForViewer, filterScenesForPlayer } from '../services/visibility.service.js';
@@ -197,8 +198,9 @@ export const handleJoinRoom = async (socket, io, data = {}) => {
 
     const roomView = filterRoomForViewer(room, isHost);
     const participants = await getRoomParticipants(io, room.id);
-    // The latest rolls, so that the dice results do not start empty. Without them the room still opens.
-    const diceHistory = await diceService.getRoomDiceHistory(room.id).catch((error) => {
+    // The latest rolls, so that the dice results do not start empty (the host's hidden ones only
+    // for the host). Without them the room still opens.
+    const diceHistory = await diceService.getRoomDiceHistory(room.id, { includeHidden: isHost }).catch((error) => {
       logger.error('Failed to load dice history:', error);
       return [];
     });
@@ -237,6 +239,105 @@ export const handleLeaveRoom = async (socket, io, data = {}) => {
   }
 };
 
+// What may be checked against a value: a skill or characteristic (label: its key in the
+// character sheet), Sanity, Luck, or a value typed in
+const CHECK_KINDS = ['skill', 'characteristic', 'sanity', 'luck', 'value'];
+const MAX_CHECK_LABEL_LENGTH = 100;
+
+const isWholeNumber = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
+
+// The character a check is rolled for: any in the room for the host, otherwise only the
+// roller's own. Returns { character } or { error }.
+const characterForRoll = async (socket, room, isHost, characterId) => {
+  if (!isWholeNumber(characterId, 1, Number.MAX_SAFE_INTEGER)) return { error: 'Invalid character' };
+  const character = await roomService.getCharacterInRoom(characterId, room.id);
+  if (!character) return { error: 'Character not found' };
+  const own = socket.isGuest
+    ? character.id === socket.characterId
+    : socket.isAuthenticated && character.user_id === socket.userId;
+  if (!isHost && !own) return { error: 'You can only roll for your own character' };
+  return { character };
+};
+
+// A d100 check from a character sheet: { kind, label, value, bonus, penalty, characterId,
+// sanityLoss }. The value is the one the sheet shows (the player may be editing it), and
+// everyone sees it with the result. Returns { roll } or { error }.
+const rollCheckFor = async (socket, room, isHost, check) => {
+  if (check === null || typeof check !== 'object') return { error: 'Invalid check' };
+  const { kind, label, value, bonus = 0, penalty = 0, characterId, sanityLoss } = check;
+
+  if (!CHECK_KINDS.includes(kind)) return { error: 'Invalid check' };
+  if (!isWholeNumber(value, 0, diceRules.MAX_CHECK_VALUE)) return { error: 'Invalid check value' };
+  if (!isWholeNumber(bonus, 0, diceRules.MAX_EXTRA_DICE) || !isWholeNumber(penalty, 0, diceRules.MAX_EXTRA_DICE)) {
+    return { error: 'Invalid bonus or penalty dice' };
+  }
+  const needsLabel = kind === 'skill' || kind === 'characteristic';
+  if (needsLabel ? !isShortString(label, MAX_CHECK_LABEL_LENGTH) : (label !== undefined && label !== null)) {
+    return { error: 'Invalid check' };
+  }
+
+  let loss = null;
+  if (sanityLoss !== undefined && sanityLoss !== null && sanityLoss !== '') {
+    loss = kind === 'sanity' ? diceRules.parseSanityLoss(sanityLoss) : null;
+    if (!loss) return { error: 'Invalid sanity loss' };
+  }
+
+  let characterName = null;
+  if (characterId !== undefined && characterId !== null) {
+    const found = await characterForRoll(socket, room, isHost, characterId);
+    if (found.error) return found;
+    characterName = found.character.character_data?.investigatorInfo?.name || null;
+  }
+
+  const rolled = diceRules.rollCheck({ value, bonus, penalty, kind });
+  const details = {
+    kind,
+    ...(needsLabel ? { label } : {}),
+    value,
+    bonus,
+    penalty,
+    tens: rolled.tens,
+    units: rolled.units,
+    ...(characterName ? { characterName } : {}),
+    ...(loss ? { loss: diceRules.rollSanityLoss(loss, rolled.level) } : {})
+  };
+  return { roll: { diceType: 'check', result: rolled.roll, resultType: rolled.level, details } };
+};
+
+// A roll: a die of the room's buttons ({ diceType: 'd20' }), an expression ({ expression:
+// '3d6×5' }) or a check ({ check }, see rollCheckFor). hidden: the host's roll that only the
+// host's pages see. Returns { roll } or { error }.
+const makeRoll = async (socket, room, isHost, data) => {
+  const config = room.config || {};
+
+  if (data.check !== undefined) return rollCheckFor(socket, room, isHost, data.check);
+
+  if (data.expression !== undefined) {
+    const parsed = diceRules.parseExpression(data.expression);
+    if (!parsed) return { error: 'Invalid dice expression' };
+    const rolled = diceRules.rollExpression(parsed);
+    return {
+      roll: {
+        diceType: 'expression',
+        result: rolled.total,
+        resultType: null,
+        details: { expression: rolled.expression, terms: rolled.terms, multiplier: rolled.multiplier }
+      }
+    };
+  }
+
+  // Only dice configured for this room, e.g. "d100" -> 100
+  const match = typeof data.diceType === 'string' ? /^d(\d{1,4})$/.exec(data.diceType) : null;
+  const diceSides = match ? Number(match[1]) : NaN;
+  const allowedDice = Array.isArray(config.dices) && config.dices.length > 0
+    ? config.dices.map(Number)
+    : DEFAULT_DICE;
+  if (!allowedDice.includes(diceSides) || diceSides < 2 || diceSides > diceRules.MAX_DICE_SIDES) {
+    return { error: 'Invalid dice type' };
+  }
+  return { roll: { ...diceRules.rollSingle(diceSides), resultType: null, details: null } };
+};
+
 export const handleRollDice = async (socket, io, data = {}) => {
   try {
     const roomId = resolveRoomId(socket, data);
@@ -260,31 +361,35 @@ export const handleRollDice = async (socket, io, data = {}) => {
       return;
     }
 
-    // Only dice configured for this room, e.g. "d100" -> 100
-    const match = typeof data.diceType === 'string' ? /^d(\d{1,4})$/.exec(data.diceType) : null;
-    const diceSides = match ? Number(match[1]) : NaN;
-    const allowedDice = Array.isArray(config.dices) && config.dices.length > 0
-      ? config.dices.map(Number)
-      : DEFAULT_DICE;
-
-    if (!allowedDice.includes(diceSides)) {
-      emitError(socket, 'Invalid dice type');
+    const hidden = data.hidden === true;
+    if (hidden && !isHost) {
+      emitError(socket, 'Only the host can roll hidden dice');
       return;
     }
 
-    const skillValue = Number.isInteger(data.skillValue) && data.skillValue >= 1 && data.skillValue <= 100
-      ? data.skillValue
-      : null;
+    const { roll, error } = await makeRoll(socket, room, isHost, data);
+    if (error) {
+      emitError(socket, error);
+      return;
+    }
 
-    const rollResult = diceService.rollDice(diceSides, skillValue);
-
-    // Broadcast result to all in room
-    io.to(roomChannel(roomId)).emit(SOCKET_EVENTS.ROLL_RESULT, {
+    const result = {
       userId: socket.userId || socket.sessionId,
       username: socket.username,
-      ...rollResult,
+      diceType: roll.diceType,
+      result: roll.result,
+      resultType: roll.resultType,
+      ...(roll.details ? { details: roll.details } : {}),
+      ...(hidden ? { hidden: true } : {}),
       timestamp: new Date().toISOString()
-    });
+    };
+
+    // Everyone in the room sees it; a hidden roll only the host's pages
+    if (hidden) {
+      await emitPerViewer(io, roomId, room.host_id, SOCKET_EVENTS.ROLL_RESULT, (viewer) => (viewer.isHost ? result : null));
+    } else {
+      io.to(roomChannel(roomId)).emit(SOCKET_EVENTS.ROLL_RESULT, result);
+    }
 
     // Kept for players who enter later (room:state), guests' rolls too. The roll is already
     // shown: a database error does not take it back.
@@ -293,9 +398,10 @@ export const handleRollDice = async (socket, io, data = {}) => {
         roomId,
         socket.isAuthenticated ? socket.userId : null,
         socket.username,
-        rollResult.diceType,
-        rollResult.result,
-        rollResult.resultType || null
+        roll.diceType,
+        roll.result,
+        roll.resultType || null,
+        { details: roll.details, hidden }
       );
     } catch (error) {
       logger.error('Failed to save dice roll:', error);
@@ -305,8 +411,9 @@ export const handleRollDice = async (socket, io, data = {}) => {
       userId: socket.userId || socket.sessionId,
       username: socket.username,
       roomId,
-      diceType: rollResult.diceType,
-      result: rollResult
+      diceType: roll.diceType,
+      result: roll.result,
+      hidden
     });
   } catch (error) {
     logger.error('Roll dice error:', error);

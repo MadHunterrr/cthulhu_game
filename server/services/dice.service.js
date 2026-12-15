@@ -1,34 +1,6 @@
 import db from '../db/index.js';
-import { ROLL_RESULT_TYPES } from '../utils/constants.js';
 
-const rollDie = (sides) => {
-  return Math.floor(Math.random() * sides) + 1;
-};
-
-export const rollDice = (diceSides, skillValue = null) => {
-  const roll = rollDie(diceSides);
-  
-  let resultType = null;
-
-  // Call of Cthulhu rules for d100 with skill check
-  if (diceSides === 100 && skillValue !== null) {
-    if (roll === 1) {
-      resultType = ROLL_RESULT_TYPES.CRITICAL_SUCCESS;
-    } else if (roll === 100) {
-      resultType = ROLL_RESULT_TYPES.CRITICAL_FAILURE;
-    } else if (roll <= skillValue) {
-      resultType = ROLL_RESULT_TYPES.SUCCESS;
-    } else {
-      resultType = ROLL_RESULT_TYPES.FAILURE;
-    }
-  }
-
-  return {
-    diceType: `d${diceSides}`,
-    result: roll,
-    resultType
-  };
-};
+// The room's dice history
 
 // How many of a room's latest rolls a player gets on entering it: as many as the page lists
 export const DICE_HISTORY_SIZE = 10;
@@ -36,11 +8,14 @@ export const DICE_HISTORY_SIZE = 10;
 export const DICE_ROLLS_KEPT = 100;
 
 // Keeps a roll for the room's history. userId is null for a guest; username is the name the
-// roll was shown with.
-export const saveDiceRoll = async (roomId, userId, username, diceType, result, rollType = null) => {
+// roll was shown with; details: what the roll was beyond its total (an expression's dice, a
+// check), or null; hidden: a Keeper's roll only the host sees.
+export const saveDiceRoll = async (roomId, userId, username, diceType, result, rollType = null,
+  { details = null, hidden = false } = {}) => {
   await db.query(
-    'INSERT INTO dice_rolls (room_id, user_id, username, dice_type, result, roll_type) VALUES ($1, $2, $3, $4, $5, $6)',
-    [roomId, userId, username, diceType, result, rollType]
+    `INSERT INTO dice_rolls (room_id, user_id, username, dice_type, result, roll_type, details, hidden)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+    [roomId, userId, username, diceType, result, rollType, details, hidden]
   );
   await db.query(
     `DELETE FROM dice_rolls WHERE room_id = $1 AND id <= (
@@ -51,20 +26,20 @@ export const saveDiceRoll = async (roomId, userId, username, diceType, result, r
 };
 
 // The room's latest rolls, oldest first, in the form dice:result sends them. Rolls kept before
-// names were stored take the user's name.
-export const getRoomDiceHistory = async (roomId, limit = DICE_HISTORY_SIZE) => {
+// names were stored take the user's name. Hidden rolls only for the host (includeHidden).
+export const getRoomDiceHistory = async (roomId, { includeHidden = false, limit = DICE_HISTORY_SIZE } = {}) => {
   const result = await db.query(
     `SELECT * FROM (
        SELECT dr.id, dr.user_id, COALESCE(dr.username, u.username) AS username,
-              dr.dice_type, dr.result, dr.roll_type, dr.created_at
+              dr.dice_type, dr.result, dr.roll_type, dr.details, dr.hidden, dr.created_at
        FROM dice_rolls dr
        LEFT JOIN users u ON u.id = dr.user_id
-       WHERE dr.room_id = $1
+       WHERE dr.room_id = $1 AND ($3 OR NOT dr.hidden)
        ORDER BY dr.id DESC
        LIMIT $2
      ) latest
      ORDER BY id`,
-    [roomId, limit]
+    [roomId, limit, includeHidden]
   );
 
   return result.rows.map((row) => ({
@@ -73,6 +48,8 @@ export const getRoomDiceHistory = async (roomId, limit = DICE_HISTORY_SIZE) => {
     diceType: row.dice_type,
     result: row.result,
     resultType: row.roll_type,
+    ...(row.details ? { details: row.details } : {}),
+    ...(row.hidden ? { hidden: true } : {}),
     timestamp: row.created_at.toISOString()
   }));
 };
@@ -81,6 +58,3 @@ export const getRoomDiceHistory = async (roomId, limit = DICE_HISTORY_SIZE) => {
 export const clearRoomDiceHistory = async (roomId) => {
   await db.query('DELETE FROM dice_rolls WHERE room_id = $1', [roomId]);
 };
-
-// TODO: Add more dice roll types (advantage/disadvantage, custom modifiers, etc.)
-// TODO: Add dice roll permissions (who can roll in which situations)

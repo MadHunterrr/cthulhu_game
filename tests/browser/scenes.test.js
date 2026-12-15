@@ -2,7 +2,7 @@ import { writeFileSync } from 'fs';
 import {
   BASE, TMP, PNG_PATH, sleep, check, crash, pageErrors, consoleErrors,
   finish, startServer, stopServer, png, api, launchBrowser, click, msgs,
-  text, waitText, clickRoomJoin, clickSceneTab, wheelOnceAndReadScale
+  text, waitText, clickRoomJoin, clickSceneTab, wheelOnceAndReadScale, answerAppDialogs
 } from '../helpers/harness.js';
 
 // ---------- live scene updates for players ----------
@@ -28,6 +28,7 @@ async function newTrackedPage(browser, label) {
   page.on('pageerror', e => pageErrors.push(`${label}: ${e.message}`));
   page.on('console', m => { if (m.type() === 'error') consoleErrors.push(`${label}: ${m.text()}`); });
   page.on('request', r => { if (r.method() === 'GET' && /\/rooms\/\d+\/config$/.test(r.url())) page.configGets++; });
+  await answerAppDialogs(page);
   await page.evaluateOnNewDocument(() => {
     window.__msgs = [];
     new MutationObserver(records => records.forEach(r => r.addedNodes.forEach(n => {

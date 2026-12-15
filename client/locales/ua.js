@@ -59,7 +59,57 @@ export const ua = {
     failedToChangePassword: "Не вдалося змінити пароль",
     enterPassword: "Введіть пароль",
     deleted: "Обліковий запис видалено",
-    failedToDelete: "Не вдалося видалити обліковий запис"
+    failedToDelete: "Не вдалося видалити обліковий запис",
+    signOutEverywhereTitle: "Вийти всюди",
+    signOutEverywhereNote: "Вихід на всіх пристроях і в усіх браузерах, де відкрито цей обліковий запис, і на цьому теж.",
+    signOutEverywhereButton: "Вийти всюди",
+    signOutEverywhereConfirm: "Вийти на всіх пристроях, і на цьому теж?",
+    signedOutEverywhere: "Вихід на всіх пристроях виконано",
+    failedToSignOutEverywhere: "Не вдалося вийти на всіх пристроях"
+  },
+
+  // Власні вікна сторінки
+  dialog: {
+    ok: "Гаразд",
+    cancel: "Скасувати"
+  },
+
+  // Кидки: перевірки, вирази з кубиків і приховані кидки
+  dice: {
+    expressionPlaceholder: "3к6×5, 2к6+6, 1к3+1к4",
+    expressionTitle: "Кілька кубиків і чисел: 3к6×5, 2к6+6, 1к3+1к4, 1к100-10",
+    rollButton: "Кинути",
+    hiddenRoll: "Приховано",
+    hiddenTitle: "Результат бачите лише ви",
+    hiddenMark: "приховано",
+    enterExpression: "Введіть кубики, наприклад 3к6×5 або 2к6+6",
+    levels: {
+      critical_success: "Критичний успіх",
+      extreme_success: "Надзвичайний успіх",
+      hard_success: "Складний успіх",
+      success: "Успіх",
+      failure: "Провал",
+      critical_failure: "Фатальний провал"
+    },
+    valueCheck: "Перевірка",
+    bonusDice: "бонусних кубиків: {count}",
+    penaltyDice: "штрафних кубиків: {count}",
+    sanityLossResult: "Втрата Глузду {expression}: {total}",
+    lossMaximum: "(максимум)",
+    rollCheckTitle: "Кинути перевірку",
+    rollDamageTitle: "Кинути шкоду",
+    checkTitle: "Перевірка: {label}",
+    checkValue: "Значення",
+    extraDice: "Додаткові кубики",
+    bonus2: "Два бонусні кубики",
+    bonus1: "Один бонусний кубик",
+    noExtraDice: "Немає",
+    penalty1: "Один штрафний кубик",
+    penalty2: "Два штрафні кубики",
+    sanityLoss: "Втрата Глузду (успіх/провал)",
+    sanityLossPlaceholder: "0/1к4",
+    invalidCheckValue: "Введіть значення від 0 до 200",
+    noDamage: "У цієї зброї не вказано шкоди"
   },
 
   // Room Selection
@@ -268,7 +318,8 @@ export const ua = {
     investigatorNotes: "Нотатки дослідника",
     keeperNotes: "Нотатки Хранителя",
     investigatorNotesPlaceholder: "Особисті нотатки та спостереження",
-    keeperNotesPlaceholder: "Нотатки, видимі лише Хранителю"
+    keeperNotesPlaceholder: "Нотатки, видимі лише Хранителю",
+    derivedHint: "Похідні показники рахуються з характеристик, доки ви не зміните їх вручну."
   },
 
   // Messages
@@ -304,8 +355,8 @@ export const ua = {
     fileTooLarge: "Розмір файлу має бути не більше {size} МБ",
     invalidFileType: "Будь ласка, оберіть файл зображення",
     removeImageConfirm: "Видалити це зображення?",
-    enterDiceValue: "Введіть значення кубика (лише число, наприклад 100 для к100):",
-    invalidDiceValue: "Будь ласка, введіть коректне число",
+    enterDiceValue: "Введіть кількість граней, від 2 до {max} (наприклад 100 для к100):",
+    invalidDiceValue: "Введіть ціле число від 2 до {max}",
     diceAlreadyExists: "Такий кубик вже існує",
     cannotRemoveLastDice: "Неможливо видалити останній кубик",
     selectDiceFirst: "Спочатку оберіть кубик",
@@ -339,6 +390,7 @@ export const ua = {
     confirmRemoveImage: "Видалити це зображення?",
     confirmResetIcons: "Скинути всі значки гравців? Це очистить старі позиції і створить нові для всіх активних учасників.",
     failedToSaveConfig: "Не вдалося зберегти конфігурацію кімнати",
+    configChangedElsewhere: "Кімнату змінено на іншій сторінці. Завантажено її поточний стан; зробіть зміну ще раз.",
     armorNone: "Немає",
     confirmReleaseCharacter: "Дозволити гравцеві відкрити персонажа {name} на іншому пристрої? Протягом години той, хто увійде в кімнату з цим нікнеймом, отримає персонажа, а пристрій, на якому він зараз, вийде.",
     characterReleased: "До {time} гравець може відкрити персонажа {name} на іншому пристрої: ключ кімнати й той самий нікнейм.",
@@ -353,7 +405,9 @@ export const ua = {
     "Access denied to this room": "Доступ до цієї кімнати заборонено",
     "Access token required": "Потрібно увійти в обліковий запис",
     "Account not found": "Обліковий запис не знайдено",
+    "Authentication failed": "Не вдалося перевірити вхід. Увійдіть знову.",
     "Authentication required to join by room ID": "Щоб увійти в кімнату без ключа, потрібен обліковий запис",
+    "Authentication token is required": "Потрібно увійти знову",
     "Character data must be an object": "Некоректні дані персонажа",
     "Character not found": "Персонажа не знайдено",
     "Config must be an object": "Некоректні налаштування кімнати",
@@ -383,6 +437,7 @@ export const ua = {
     "Failed to retrieve rooms": "Не вдалося завантажити кімнати",
     "Failed to roll dice": "Не вдалося кинути кубик",
     "Failed to save image": "Не вдалося зберегти зображення",
+    "Failed to sign out everywhere": "Не вдалося вийти на всіх пристроях",
     "Failed to toggle dice permission": "Не вдалося змінити дозвіл на кидки",
     "Failed to update background": "Не вдалося змінити тло",
     "Failed to update character": "Не вдалося зберегти персонажа",
@@ -393,6 +448,12 @@ export const ua = {
     "Failed to update scene list": "Не вдалося оновити список сцен",
     "Failed to update world": "Не вдалося перейменувати світ",
     "Image is too large": "Зображення завелике",
+    "Invalid bonus or penalty dice": "Можна додати щонайбільше два бонусні або два штрафні кубики",
+    "Invalid character": "Неправильний персонаж",
+    "Invalid check": "Неправильна перевірка",
+    "Invalid check value": "Значення перевірки має бути від 0 до 200",
+    "Invalid config revision": "Неправильна версія налаштувань кімнати",
+    "Invalid dice expression": "Не вдалося прочитати кубики. Запишіть їх так: 3к6×5, 2к6+6 або 1к3+1к4 (до 100 кубиків, до 1000 граней)",
     "Invalid request": "Некоректний запит",
     "Internal server error": "Помилка сервера",
     "Invalid background image": "Некоректне зображення тла",
@@ -401,6 +462,8 @@ export const ua = {
     "Invalid or expired token": "Сесія недійсна або завершилася. Увійдіть знову.",
     "Invalid position data": "Некоректна позиція значка",
     "Invalid room key": "Неправильний ключ кімнати",
+    "Invalid sanity loss": "Втрату Глузду запишіть так: 0/1к4 або 1/1к6+1",
+    "Invalid token": "Сесія недійсна. Увійдіть знову.",
     "Invalid upload": "Не вдалося отримати файл",
     "Invalid username or password": "Неправильне імʼя користувача або пароль",
     "Login failed": "Помилка входу",
@@ -417,6 +480,7 @@ export const ua = {
     "Only the host can delete the room": "Лише Хранитель може видалити кімнату",
     "Only the host can do this": "Це може зробити лише Хранитель",
     "Only the host can roll dice": "Зараз кидати кубики може лише Хранитель",
+    "Only the host can roll hidden dice": "Приховано кидати кубики може лише Хранитель",
     "Only the host can update current scene": "Лише Хранитель може змінювати поточну сцену",
     "Only the host can update room background": "Лише Хранитель може змінювати тло кімнати",
     "Only the host can update scene list": "Лише Хранитель може змінювати список сцен",
@@ -433,6 +497,8 @@ export const ua = {
     "Room name must be at most {0} characters": "Назва кімнати має бути не довшою за {0} символів",
     "Room not found": "Кімнату не знайдено",
     "Route not found": "Сервер не знає такого запиту",
+    "Signed out everywhere": "Вихід на всіх пристроях виконано",
+    "The room was changed on another page": "Кімнату змінено на іншій сторінці",
     "This action requires a registered account": "Для цього потрібен обліковий запис",
     "This name is already taken in this room": "Це імʼя вже зайняте в кімнаті",
     "This nickname is already taken in this room": "Цей нікнейм уже зайнятий у кімнаті",
@@ -452,6 +518,7 @@ export const ua = {
     "You already have a character in this room": "У вас уже є персонаж у цій кімнаті",
     "You are not in this room": "Ви не в цій кімнаті",
     "You can only add rooms to your own worlds": "Кімнати можна додавати лише до власних світів",
-    "You can only move your own token": "Можна переміщати лише власний значок"
+    "You can only move your own token": "Можна переміщати лише власний значок",
+    "You can only roll for your own character": "Кидати можна лише за власного персонажа"
   }
 };

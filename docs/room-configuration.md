@@ -114,9 +114,13 @@ Authorization: Bearer <token>
     "background": "",
     "dices": [3, 6, 8, 10, 20, 100],
     "scenes": [...]
-  }
+  },
+  "revision": 4
 }
 ```
+
+`revision` counts the host's saves of this config (`rooms.config_revision`, see Update Room
+Config below). The room in `room:state` carries it too, as `config_revision`.
 
 ### Upload a Room Image (Host Only)
 ```
@@ -160,9 +164,23 @@ Content-Type: application/json
     "background": "",
     "dices": [3, 6, 8, 10, 20, 100],
     "scenes": [...]
-  }
+  },
+  "revision": 4
 }
 ```
+
+**Response:** `{ "message": "Config updated successfully", "updatedAt": "…", "revision": 5 }`
+
+`revision` is the revision the page's copy came from. The host may have the room open on two
+pages (a laptop and a tablet): a save from a copy older than the stored config would undo the
+other page's changes, so the server refuses it with **409**
+`{ "error": "The room was changed on another page", "code": "CONFIG_CONFLICT", "revision": 5 }`,
+and saves nothing. The page then loads the config again and says so; the host makes the change
+again. A save that goes through adds one to the revision, and the host's pages (not the
+players') hear `room:configChanged` `{ roomId, revision }`: one that has an older revision loads
+the config again at once, so it rarely gets to save an old copy. A save without `revision`, from
+pages older than this check, is not checked; one with anything but a whole number from 0 gets 400.
+Dice in `dices` go from d2 to d1000.
 
 The host's page sends its own copy of the whole config, which may be older than the stored one
 in two places, and the server keeps those from the stored config:
@@ -265,9 +283,9 @@ await roomEditor.saveConfig();
 
 ## Migration
 
-The `config` column comes from `server/db/migrations/002_add_room_config.sql`. A database made by
-an older version gets it, like every other change to the tables, from `npm run db:setup`
-(see the README).
+The `config` column comes from `server/db/migrations/002_add_room_config.sql`, and
+`config_revision` from `009_config_revision_and_rolls.sql`. A database made by an older version
+gets them, like every other change to the tables, from `npm run db:setup` (see the README).
 
 ## Best Practices
 
@@ -280,7 +298,6 @@ an older version gets it, like every other change to the tables, from `npm run d
 
 Planned features:
 - Background color/image customization
-- Custom dice configurations per room
 - Image upload directly in editor
 - Scene templates
 - Import/Export configurations

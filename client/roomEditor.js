@@ -3,6 +3,11 @@ import { api } from './api.js';
 import { i18n } from './i18n.js';
 import { socket as socketClient } from './socket.js';
 import { escapeHtml, cssImageUrl, safeImageUrl, ROOM_IMAGE_TYPES, isRoomImageType, uploadErrorMessage, debugLog } from './utils.js';
+import { showMessage, confirmDialog, promptDialog } from './dialogs.js';
+
+// The largest die a room may have (MAX_DICE_SIDES in server/utils/diceRules.js)
+const MAX_DICE_SIDES = 1000;
+const MAX_SCENE_NAME_LENGTH = 100;
 
 class RoomEditor {
   constructor() {
@@ -15,6 +20,9 @@ class RoomEditor {
     this.currentSceneData = null; // Copy of the scene with selected subscene for clients
     this.scenesUpdatedAt = 0; // Players: time of the last host save applied
     this.reloadingConfig = null; // Players: config fetch in flight (see reloadPlayerConfig)
+    // Host: the config revision this page's copy came from (see saveConfig), and its saves
+    this.configRevision = null;
+    this.savingConfig = null;
     this.reloadAgain = false;
 
     // Zoom and pan state (local only)
@@ -49,6 +57,7 @@ class RoomEditor {
 
     // Time of the last host save applied (see applyPlayerScenesUpdate)
     this.scenesUpdatedAt = 0;
+    this.configRevision = Number.isInteger(room?.config_revision) ? room.config_revision : null;
 
     // Use provided config or load from API
     if (config) {
@@ -128,6 +137,17 @@ class RoomEditor {
 
     // Players: the host saved the room's scenes or dice
     socketClient.onScenesUpdate((data) => this.applyPlayerScenesUpdate(data));
+
+    // The host's pages: the host saved the config, on this page or another
+    socketClient.onRoomConfigChanged(async ({ roomId, revision } = {}) => {
+      if (!this.isHost || this.currentRoom?.id !== roomId || !Number.isInteger(revision)) return;
+      // A save of this page's own brings the same revision in its answer: wait for it
+      await this.savingConfig;
+      if (!this.isHost || this.currentRoom?.id !== roomId) return;
+      if (this.configRevision === null || revision > this.configRevision) {
+        await this.reloadHostConfig();
+      }
+    });
     
     // Listen for scene list updates (availability changes)
     socketClient.onSceneListUpdate(async (data) => {
@@ -585,7 +605,9 @@ class RoomEditor {
     }
   }
 
-  initializeWithConfig() {
+  // keepView: stay on the scene shown, if the config still has it (a reload of the host's page)
+  initializeWithConfig({ keepView = false } = {}) {
+    const viewBefore = { sceneId: this.currentSceneId, subsceneId: this.currentSubsceneId };
     // Players get only the scenes they may see; an empty list stays empty
     if (!this.isHost && !Array.isArray(this.roomConfig.scenes)) {
       this.roomConfig.scenes = [];
@@ -610,7 +632,10 @@ class RoomEditor {
     }
     
     // Load current scene from config or default to first
-    if (this.roomConfig.currentSceneId && this.roomConfig.currentSubsceneId) {
+    if (keepView && (viewBefore.sceneId === 'current' || this.hasSubscene(viewBefore.sceneId, viewBefore.subsceneId))) {
+      this.currentSceneId = viewBefore.sceneId;
+      this.currentSubsceneId = viewBefore.subsceneId;
+    } else if (this.roomConfig.currentSceneId && this.roomConfig.currentSubsceneId) {
       this.currentSceneId = this.roomConfig.currentSceneId;
       this.currentSubsceneId = this.roomConfig.currentSubsceneId;
     } else if (this.roomConfig.scenes.length > 0) {
@@ -625,6 +650,10 @@ class RoomEditor {
     
     // Update isCurrent flag for scenes
     this.updateCurrentSceneFlag();
+    if (keepView && this.currentSceneId === 'current' && this.currentSceneData) {
+      const selected = this.currentSceneData.subScenes.find(ss => ss.isSelected);
+      if (selected) this.currentSubsceneId = selected.id;
+    }
     
     // Render tabs and content for all users
     this.renderScenes();
@@ -640,6 +669,7 @@ class RoomEditor {
     try {
       const response = await api.getRoomConfig(this.currentRoom.id);
       this.roomConfig = response.config;
+      if (Number.isInteger(response.revision)) this.configRevision = response.revision;
       
       // Ensure default structure
       if (!this.roomConfig.scenes || this.roomConfig.scenes.length === 0) {
@@ -1235,31 +1265,40 @@ class RoomEditor {
     return i18n.t('room.sizeMB', { size: (bytes / (1024 * 1024)).toFixed(1) });
   }
 
+  // The scene and subscene with these ids in the config as it is now (a dialog may have been
+  // open while the config was reloaded), or nulls
+  findSceneAndSubscene(sceneId, subsceneId) {
+    const scene = this.roomConfig?.scenes.find(s => s.id === sceneId) || null;
+    const subscene = scene?.subScenes.find(ss => ss.id === subsceneId) || null;
+    return { scene, subscene };
+  }
+
   async removeResource() {
-    const currentScene = this.roomConfig.scenes.find(s => s.id === this.currentSceneId);
-    if (!currentScene) return;
-    
-    const currentSubscene = currentScene.subScenes.find(ss => ss.id === this.currentSubsceneId);
+    const sceneId = this.currentSceneId;
+    const subsceneId = this.currentSubsceneId;
+    if (!this.findSceneAndSubscene(sceneId, subsceneId).subscene) return;
+
+    if (!(await confirmDialog(i18n.t('messages.confirmRemoveImage'), { danger: true }))) return;
+
+    const { subscene: currentSubscene } = this.findSceneAndSubscene(sceneId, subsceneId);
     if (!currentSubscene) return;
-    
-    if (!confirm(i18n.t('messages.confirmRemoveImage'))) return;
-    
+
     currentSubscene.resource = '';
     delete currentSubscene.resourceName;
     delete currentSubscene.resourceType;
     delete currentSubscene.resourceSize;
-    
+
     await this.saveConfig();
     this.displayCurrentResource();
   }
 
   async addScene() {
-    const name = prompt(i18n.t('messages.enterSceneName'));
-    if (!name) return;
-    
+    const name = (await promptDialog(i18n.t('messages.enterSceneName'), '', { maxLength: MAX_SCENE_NAME_LENGTH }))?.trim();
+    if (!name || !this.roomConfig) return;
+
     const newScene = {
       id: `scene_${Date.now()}`,
-      name: name.trim(),
+      name,
       isAvailable: true,
       subScenes: [{
         id: `subscene_${Date.now()}`,
@@ -1268,9 +1307,11 @@ class RoomEditor {
         resource: ''
       }]
     };
-    
+
     this.roomConfig.scenes.push(newScene);
     await this.saveConfig();
+    // The save may have found the config changed elsewhere and reloaded it without this scene
+    if (!this.roomConfig?.scenes.some(s => s.id === newScene.id)) return;
     this.currentSceneId = newScene.id;
     this.currentSubsceneId = newScene.subScenes[0].id;
     this.renderScenes();
@@ -1280,84 +1321,87 @@ class RoomEditor {
   async renameScene(sceneId) {
     const scene = this.roomConfig.scenes.find(s => s.id === sceneId);
     if (!scene) return;
-    
-    const newName = prompt(i18n.t('messages.enterNewSceneName'), scene.name);
-    if (!newName || newName.trim() === '') return;
-    
-    scene.name = newName.trim();
+
+    const newName = (await promptDialog(i18n.t('messages.enterNewSceneName'), scene.name, { maxLength: MAX_SCENE_NAME_LENGTH }))?.trim();
+    const current = this.roomConfig?.scenes.find(s => s.id === sceneId);
+    if (!newName || !current) return;
+
+    current.name = newName;
     await this.saveConfig();
     this.renderScenes();
   }
 
   async deleteScene(sceneId) {
     if (this.roomConfig.scenes.length <= 1) {
-      alert(i18n.t('messages.cannotDeleteLastScene'));
+      showMessage(i18n.t('messages.cannotDeleteLastScene'), 'error');
       return;
     }
-    
-    if (!confirm(i18n.t('messages.confirmDeleteScene'))) return;
-    
+
+    if (!(await confirmDialog(i18n.t('messages.confirmDeleteScene'), { danger: true }))) return;
+    if (!this.roomConfig?.scenes.some(s => s.id === sceneId) || this.roomConfig.scenes.length <= 1) return;
+
     this.roomConfig.scenes = this.roomConfig.scenes.filter(s => s.id !== sceneId);
-    
+
     // Select first scene if current was deleted
     if (this.currentSceneId === sceneId) {
       this.currentSceneId = this.roomConfig.scenes[0].id;
       this.currentSubsceneId = this.roomConfig.scenes[0].subScenes[0]?.id;
     }
-    
+
     await this.saveConfig();
     this.renderScenes();
     this.renderSubscenes();
   }
 
   async addSubscene() {
-    const currentScene = this.roomConfig.scenes.find(s => s.id === this.currentSceneId);
-    if (!currentScene) return;
-    
-    const name = prompt(i18n.t('messages.enterSubsceneName'));
-    if (!name) return;
-    
+    const sceneId = this.currentSceneId;
+    if (!this.roomConfig.scenes.some(s => s.id === sceneId)) return;
+
+    const name = (await promptDialog(i18n.t('messages.enterSubsceneName'), '', { maxLength: MAX_SCENE_NAME_LENGTH }))?.trim();
+    const currentScene = this.roomConfig?.scenes.find(s => s.id === sceneId);
+    if (!name || !currentScene) return;
+
     const newSubscene = {
       id: `subscene_${Date.now()}`,
-      name: name.trim(),
+      name,
       isAvailable: true,
       isMap: false,
       playerPositions: [],
       resource: ''
     };
-    
+
     currentScene.subScenes.push(newSubscene);
     await this.saveConfig();
+    if (!this.findSceneAndSubscene(sceneId, newSubscene.id).subscene) return;
     this.currentSubsceneId = newSubscene.id;
     this.renderSubscenes();
   }
 
   async renameSubscene(subsceneId) {
-    const currentScene = this.roomConfig.scenes.find(s => s.id === this.currentSceneId);
-    if (!currentScene) return;
-    
-    const subscene = currentScene.subScenes.find(ss => ss.id === subsceneId);
+    const sceneId = this.currentSceneId;
+    const { subscene } = this.findSceneAndSubscene(sceneId, subsceneId);
     if (!subscene) return;
-    
-    const newName = prompt(i18n.t('messages.enterNewSubsceneName'), subscene.name);
-    if (!newName || newName.trim() === '') return;
-    
-    subscene.name = newName.trim();
+
+    const newName = (await promptDialog(i18n.t('messages.enterNewSubsceneName'), subscene.name, { maxLength: MAX_SCENE_NAME_LENGTH }))?.trim();
+    const current = this.findSceneAndSubscene(sceneId, subsceneId).subscene;
+    if (!newName || !current) return;
+
+    current.name = newName;
     await this.saveConfig();
     this.renderSubscenes();
   }
 
   async resetPlayerIcons(subscene) {
     if (!this.isHost) return;
-    
-    const confirmed = confirm(i18n.t('messages.confirmResetIcons'));
-    if (!confirmed) return;
-    
+
+    const confirmed = await confirmDialog(i18n.t('messages.confirmResetIcons'));
+    if (!confirmed || !this.roomConfig) return;
+
     debugLog('=== RESET ICONS START ===');
     debugLog('Input subscene:', subscene.id, 'playerPositions:', subscene.playerPositions);
     debugLog('Current scene:', this.currentSceneId);
     debugLog('Participants:', this.participants);
-    
+
     // Find the actual subscene in roomConfig.scenes (not in currentSceneData)
     let actualSubscene = null;
     for (const scene of this.roomConfig.scenes) {
@@ -1368,20 +1412,20 @@ class RoomEditor {
         break;
       }
     }
-    
+
     if (!actualSubscene) {
       console.error('Could not find subscene in roomConfig.scenes');
       return;
     }
-    
+
     debugLog('Before clear - actualSubscene.playerPositions:', actualSubscene.playerPositions);
-    
+
     // Clear all player positions from the actual subscene
     actualSubscene.playerPositions = [];
     actualSubscene._iconsReset = false; // Allow repopulation
-    
+
     debugLog('After clear - actualSubscene.playerPositions:', actualSubscene.playerPositions);
-    
+
     // Recreate positions for active participants (excluding host)
     // Skip characters to only add current participants
     // Keep _iconsReset as false temporarily to allow position creation
@@ -1389,9 +1433,9 @@ class RoomEditor {
     this.ensurePlayerPositions(actualSubscene, true);
     // Set back to true to prevent auto-adding characters during render
     actualSubscene._iconsReset = true;
-    
+
     debugLog('After ensurePlayerPositions - actualSubscene.playerPositions:', actualSubscene.playerPositions);
-    
+
     // Also update currentSceneData if viewing 'current' scene
     if (this.currentSceneId === 'current' && this.currentSceneData) {
       const currentSubscene = this.currentSceneData.subScenes.find(ss => ss.id === subscene.id);
@@ -1404,19 +1448,19 @@ class RoomEditor {
         debugLog('currentSceneData subscene playerPositions:', currentSubscene.playerPositions);
       }
     }
-    
+
     // Manually remove icons from display
     const display = document.getElementById('scene-resource-display');
     if (display) {
       const icons = display.querySelectorAll('.player-icon');
       icons.forEach(icon => icon.remove());
     }
-    
+
     // Save to database
     await this.saveConfig();
-    
+
     // Broadcast scene list update to notify clients
-    if (this.isHost) {
+    if (this.isHost && this.roomConfig) {
       const scenesWithoutResources = this.roomConfig.scenes.map(scene => ({
         ...scene,
         subScenes: scene.subScenes.map(ss => ({
@@ -1430,108 +1474,145 @@ class RoomEditor {
       }));
       socketClient.updateSceneList(this.currentRoom.id, scenesWithoutResources);
     }
-    
+
     // Re-render to show new icons
     this.displayCurrentResource();
   }
 
   async deleteSubscene(subsceneId) {
-    const currentScene = this.roomConfig.scenes.find(s => s.id === this.currentSceneId);
+    const sceneId = this.currentSceneId;
+    const currentScene = this.roomConfig.scenes.find(s => s.id === sceneId);
     if (!currentScene) return;
-    
+
     if (currentScene.subScenes.length <= 1) {
-      alert(i18n.t('messages.cannotDeleteLastSubscene'));
+      showMessage(i18n.t('messages.cannotDeleteLastSubscene'), 'error');
       return;
     }
-    
-    if (!confirm(i18n.t('messages.confirmDeleteSubscene'))) return;
-    
-    currentScene.subScenes = currentScene.subScenes.filter(ss => ss.id !== subsceneId);
-    
+
+    if (!(await confirmDialog(i18n.t('messages.confirmDeleteSubscene'), { danger: true }))) return;
+    const scene = this.roomConfig?.scenes.find(s => s.id === sceneId);
+    if (!scene || scene.subScenes.length <= 1 || !scene.subScenes.some(ss => ss.id === subsceneId)) return;
+
+    scene.subScenes = scene.subScenes.filter(ss => ss.id !== subsceneId);
+
     // Select first subscene if current was deleted
     if (this.currentSubsceneId === subsceneId) {
-      this.currentSubsceneId = currentScene.subScenes[0].id;
+      this.currentSubsceneId = scene.subScenes[0].id;
     }
-    
+
     await this.saveConfig();
     this.renderSubscenes();
   }
 
   async setResource() {
-    const currentScene = this.roomConfig.scenes.find(s => s.id === this.currentSceneId);
-    if (!currentScene) return;
-    
-    const currentSubscene = currentScene.subScenes.find(ss => ss.id === this.currentSubsceneId);
-    if (!currentSubscene) return;
-    
+    const sceneId = this.currentSceneId;
+    const subsceneId = this.currentSubsceneId;
+    if (!this.findSceneAndSubscene(sceneId, subsceneId).subscene) return;
+
     // Create file input
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = ROOM_IMAGE_TYPES;
-    
+
     input.onchange = async (e) => {
       const file = e.target.files[0];
       if (!file) return;
-      
+
       // Validate file size (max 5MB)
       if (file.size > 5 * 1024 * 1024) {
-        alert(i18n.t('messages.fileTooLarge', { size: 5 }));
+        showMessage(i18n.t('messages.fileTooLarge', { size: 5 }), 'error');
         return;
       }
-      
+
       // Validate file type (the server checks the content too)
       if (!isRoomImageType(file)) {
-        alert(i18n.t('messages.invalidFileType'));
+        showMessage(i18n.t('messages.invalidFileType'), 'error');
         return;
       }
-      
+
+      const roomId = this.currentRoom?.id;
       try {
         // Show loading message
         const display = document.getElementById('scene-resource-display');
         display.innerHTML = `<p class="placeholder">${i18n.t('room.loadingImage')}</p>`;
-        
+
         // The file goes to the server; the config keeps its address
-        const { url } = await api.uploadRoomImage(this.currentRoom.id, file);
-        
+        const { url } = await api.uploadRoomImage(roomId, file);
+
+        // The subscene as it is now: the config may have been reloaded meanwhile
+        const { subscene: currentSubscene } = this.findSceneAndSubscene(sceneId, subsceneId);
+        if (!currentSubscene || this.currentRoom?.id !== roomId) return;
+
         // Store in config
         currentSubscene.resource = url;
         currentSubscene.resourceName = file.name;
         currentSubscene.resourceType = file.type;
         currentSubscene.resourceSize = file.size;
-        
+
         await this.saveConfig();
         this.displayCurrentResource();
-        
-        alert(i18n.t('messages.imageUploadedSuccess'));
+
+        showMessage(i18n.t('messages.imageUploadedSuccess'), 'success');
       } catch (error) {
         console.error('Failed to upload image:', error);
-        alert(uploadErrorMessage(error));
+        showMessage(uploadErrorMessage(error), 'error');
         this.displayCurrentResource();
       }
     };
-    
+
     input.click();
   }
 
+  // Saves go one after another, each on top of the revision the one before left: two quick
+  // changes on this page must not look to the server like a save from another page
+  saveConfig() {
+    const send = () => this.sendConfig();
+    this.savingConfig = (this.savingConfig || Promise.resolve()).then(send, send);
+    return this.savingConfig;
+  }
 
-  async saveConfig() {
+  async sendConfig() {
+    if (!this.isHost || !this.currentRoom || !this.roomConfig) return;
+    const roomId = this.currentRoom.id;
+
     try {
       // Update current scene in config before saving
       this.roomConfig.currentSceneId = this.currentSceneId;
       this.roomConfig.currentSubsceneId = this.currentSubsceneId;
-      
-      debugLog('saveConfig - scenes before save:');
-      this.roomConfig.scenes.forEach(scene => {
-        scene.subScenes.forEach(ss => {
-          debugLog(`  Scene ${scene.id}, Subscene ${ss.id}: ${ss.playerPositions?.length || 0} positions`);
-        });
-      });
-      
-      await api.updateRoomConfig(this.currentRoom.id, this.roomConfig);
-      debugLog('Room config saved successfully');
+
+      const response = await api.updateRoomConfig(roomId, this.roomConfig, this.configRevision ?? undefined);
+      if (this.currentRoom?.id === roomId && Number.isInteger(response?.revision)) {
+        this.configRevision = response.revision;
+      }
+      debugLog('Room config saved successfully, revision', response?.revision);
     } catch (error) {
+      if (error.code === 'CONFIG_CONFLICT' && this.currentRoom?.id === roomId) {
+        // Another of the host's pages saved first: show what it saved; this change is not kept
+        showMessage(i18n.t('messages.configChangedElsewhere'), 'error');
+        await this.reloadHostConfig();
+        return;
+      }
       console.error('Failed to save room config:', error);
-      alert(i18n.t('messages.failedToSaveConfig'));
+      showMessage(i18n.t('messages.failedToSaveConfig'), 'error');
+    }
+  }
+
+  // The host's page: the config was saved on another of the host's pages (a second device, a
+  // tab left open). It is fetched and shown; the host stays on the scene they were looking at,
+  // if it is still there.
+  async reloadHostConfig() {
+    if (!this.isHost || !this.currentRoom) return;
+    const roomId = this.currentRoom.id;
+
+    try {
+      const { config, revision } = await api.getRoomConfig(roomId);
+      if (!this.isHost || this.currentRoom?.id !== roomId) return;
+
+      this.roomConfig = config && typeof config === 'object' ? config : {};
+      if (Number.isInteger(revision)) this.configRevision = revision;
+      this.initializeWithConfig({ keepView: true });
+    } catch (error) {
+      console.error('Failed to reload room config:', error);
     }
   }
 
@@ -1647,41 +1728,41 @@ class RoomEditor {
     }
   }
 
-  async addDice() {
-    const value = prompt(i18n.t('messages.enterDiceValue'));
-    if (!value) return;
-    
-    const diceValue = parseInt(value);
-    if (isNaN(diceValue) || diceValue <= 0) {
-      alert(i18n.t('messages.invalidDiceValue'));
-      return;
+  // A die's number of sides, as the host typed it: 2 to MAX_DICE_SIDES (the server rolls no
+  // others), or null after telling the host what is wrong
+  readDiceValue(value) {
+    const text = String(value ?? '').trim();
+    const diceValue = /^\d+$/.test(text) ? Number(text) : NaN;
+    if (!Number.isInteger(diceValue) || diceValue < 2 || diceValue > MAX_DICE_SIDES) {
+      showMessage(i18n.t('messages.invalidDiceValue', { max: MAX_DICE_SIDES }), 'error');
+      return null;
     }
-    
     if (this.roomConfig.dices.includes(diceValue)) {
-      alert(i18n.t('messages.diceAlreadyExists'));
-      return;
+      showMessage(i18n.t('messages.diceAlreadyExists'), 'error');
+      return null;
     }
-    
+    return diceValue;
+  }
+
+  async addDice() {
+    const value = await promptDialog(i18n.t('messages.enterDiceValue', { max: MAX_DICE_SIDES }), '', { maxLength: 4 });
+    if (!value || !this.roomConfig) return;
+
+    const diceValue = this.readDiceValue(value);
+    if (diceValue === null) return;
+
     this.roomConfig.dices.push(diceValue);
     await this.saveConfig();
     this.renderDiceButtons();
   }
 
   async editDice(oldValue) {
-    const value = prompt(i18n.t('messages.enterDiceValue'), oldValue);
-    if (!value || value === oldValue.toString()) return;
-    
-    const diceValue = parseInt(value);
-    if (isNaN(diceValue) || diceValue <= 0) {
-      alert(i18n.t('messages.invalidDiceValue'));
-      return;
-    }
-    
-    if (this.roomConfig.dices.includes(diceValue)) {
-      alert(i18n.t('messages.diceAlreadyExists'));
-      return;
-    }
-    
+    const value = await promptDialog(i18n.t('messages.enterDiceValue', { max: MAX_DICE_SIDES }), String(oldValue), { maxLength: 4 });
+    if (!value || value.trim() === oldValue.toString() || !this.roomConfig) return;
+
+    const diceValue = this.readDiceValue(value);
+    if (diceValue === null) return;
+
     const index = this.roomConfig.dices.indexOf(oldValue);
     if (index > -1) {
       this.roomConfig.dices[index] = diceValue;
@@ -1692,10 +1773,10 @@ class RoomEditor {
 
   async removeDice(value) {
     if (this.roomConfig.dices.length <= 1) {
-      alert(i18n.t('messages.cannotRemoveLastDice'));
+      showMessage(i18n.t('messages.cannotRemoveLastDice'), 'error');
       return;
     }
-    
+
     const index = this.roomConfig.dices.indexOf(value);
     if (index > -1) {
       this.roomConfig.dices.splice(index, 1);
@@ -1804,12 +1885,12 @@ class RoomEditor {
 
       // Check file size (10MB limit)
       if (file.size > 10 * 1024 * 1024) {
-        alert(i18n.t('messages.fileTooLarge', { size: 10 }));
+        showMessage(i18n.t('messages.fileTooLarge', { size: 10 }), 'error');
         return;
       }
 
       if (!isRoomImageType(file)) {
-        alert(i18n.t('messages.invalidFileType'));
+        showMessage(i18n.t('messages.invalidFileType'), 'error');
         return;
       }
 
@@ -1828,7 +1909,7 @@ class RoomEditor {
         socketClient.broadcastBackground(this.currentRoom.id, backgroundUrl);
       } catch (error) {
         console.error('Failed to upload background:', error);
-        alert(uploadErrorMessage(error));
+        showMessage(uploadErrorMessage(error), 'error');
       }
     };
     

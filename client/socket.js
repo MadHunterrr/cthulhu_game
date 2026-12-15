@@ -122,14 +122,16 @@ class SocketClient {
     this.socket.emit('room:leave', { roomId });
   }
 
-  // Dice rolling
-  rollDice(roomId, diceType, skillValue = null) {
+  // Dice rolling. roll: { diceType: 'd20' }, { expression: '3d6×5' } or { check: { kind, label,
+  // value, bonus, penalty, characterId, sanityLoss } }; hidden: the host's roll only the host sees
+  rollDice(roomId, roll, { hidden = false } = {}) {
     if (!this.socket) return;
-    this.socket.emit('dice:roll', {
-      roomId,
-      diceType,
-      skillValue
-    });
+    this.socket.emit('dice:roll', { roomId, ...roll, ...(hidden ? { hidden: true } : {}) });
+  }
+
+  // The token for the next connections (after a reconnect): a renewed session's
+  updateToken(token) {
+    if (this.socket) this.socket.auth = { token };
   }
 
   clearDiceResults(roomId) {
@@ -327,6 +329,12 @@ class SocketClient {
   onRoomRemoved(callback) {
     if (!this.socket) return;
     this.socket.on('room:removed', callback);
+  }
+
+  // The host's pages: the host saved the room's config ({ roomId, revision })
+  onRoomConfigChanged(callback) {
+    if (!this.socket) return;
+    this.socket.on('room:configChanged', callback);
   }
 
   // Host: the room's new key, { roomId, roomKey } (changed on this page or another)

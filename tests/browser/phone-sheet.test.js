@@ -24,14 +24,15 @@ const measure = (page, W) => page.evaluate((W) => {
   const overlap = (a, b) => Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
   const covered = [];
   for (const item of container.querySelectorAll('.skill-array-item')) {
-    const label = item.querySelector(':scope > label');
+    // The name: a label, or the button that rolls its check (rollLabel in characterSheet.js)
+    const label = item.querySelector(':scope > label, :scope > .roll-btn');
     const field = item.querySelector('.skill-specialty');
     // The label's text, not its box: a label squeezed narrower than its text is covered too
     const range = document.createRange(); range.selectNodeContents(label);
     if (overlap(range.getBoundingClientRect(), field.getBoundingClientRect()) > 1) covered.push(label.textContent.trim());
   }
   for (const item of container.querySelectorAll('.derived-item, .characteristic-item')) {
-    const label = item.querySelector('label');
+    const label = item.querySelector('label, .roll-btn');
     const range = document.createRange(); range.selectNodeContents(label);
     const input = item.querySelector('input');
     if (overlap(range.getBoundingClientRect(), input.getBoundingClientRect()) > 1) covered.push(label.textContent.trim());

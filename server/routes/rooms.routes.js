@@ -373,7 +373,10 @@ router.post('/:roomId/characters/:characterId/portrait', authenticateUserOrGuest
 // Room config, with hidden scenes removed for players
 router.get('/:roomId/config', authenticateUserOrGuest, loadRoomAccess, async (req, res) => {
   const config = req.room.config;
-  res.json({ config: req.viewer.isHost ? config : filterConfigForPlayer(config) });
+  res.json({
+    config: req.viewer.isHost ? config : filterConfigForPlayer(config),
+    revision: req.room.config_revision
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -655,10 +658,16 @@ router.post('/:roomId/images', loadRoomAccess, requireHost, readImageBody, async
 // Update room config (host only)
 router.put('/:roomId/config', loadRoomAccess, requireHost, async (req, res) => {
   try {
-    const { config } = req.body;
+    const { config, revision } = req.body;
 
     if (!isPlainObject(config)) {
       return sendError(res, HTTP_STATUS.BAD_REQUEST, 'Config must be an object');
+    }
+    // The revision the page's copy came from (see replaceRoomConfig); pages from before
+    // revisions existed send none (or null)
+    const hasRevision = revision !== undefined && revision !== null;
+    if (hasRevision && !(Number.isInteger(revision) && revision >= 0)) {
+      return sendError(res, HTTP_STATUS.BAD_REQUEST, 'Invalid config revision');
     }
 
     // Images come as addresses of uploaded files; pages opened before the move to files
@@ -668,7 +677,16 @@ router.put('/:roomId/config', loadRoomAccess, requireHost, async (req, res) => {
       logger.warn('Room config: cleared images that are not uploaded files', { roomId: req.room.id });
     }
 
-    const { previousConfig, room } = await roomService.replaceRoomConfig(req.room.id, config);
+    let saved;
+    try {
+      saved = await roomService.replaceRoomConfig(req.room.id, config, revision ?? null);
+    } catch (error) {
+      if (!(error instanceof roomService.ConfigConflictError)) throw error;
+      // Another of the host's pages saved in between: this page reloads the config first
+      return sendError(res, HTTP_STATUS.CONFLICT, 'The room was changed on another page',
+        { code: 'CONFIG_CONFLICT', revision: error.revision });
+    }
+    const { previousConfig, room } = saved;
 
     // Files of replaced or removed images go (after a while: see pruneRoomImages)
     if (imageService.imagesChanged(room.id, previousConfig, config)) {
@@ -687,10 +705,20 @@ router.put('/:roomId/config', loadRoomAccess, requireHost, async (req, res) => {
       }
     }
 
+    // The host's other pages in the room (another device, another tab) fetch the new config
+    try {
+      await emitPerViewer(getIO(), room.id, room.host_id, SOCKET_EVENTS.ROOM_CONFIG_CHANGED, (viewer) =>
+        viewer.isHost ? { roomId: room.id, revision: room.config_revision } : null
+      );
+    } catch (broadcastError) {
+      logger.error('Failed to tell the host about the config change:', broadcastError);
+    }
+
     // The host already has the config: don't send it (and its images) back
     res.json({
       message: 'Config updated successfully',
-      updatedAt: room.updated_at
+      updatedAt: room.updated_at,
+      revision: room.config_revision
     });
   } catch (error) {
     logger.error('Update room config error:', error);

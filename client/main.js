@@ -5,6 +5,8 @@ import { roomEditor } from './roomEditor.js';
 import { characterSheet } from './characterSheet.js';
 import { worldManager } from './worldManager.js';
 import { escapeHtml, isTokenExpired, tokenPayload, debugLog } from './utils.js';
+import { showMessage, setupMessageSeeThrough, confirmDialog } from './dialogs.js';
+import { describeRoll, hiddenRollChosen } from './rolls.js';
 
 // State
 let currentUser = null;
@@ -63,6 +65,43 @@ function init() {
     socket.connect(token);
     // Set up socket listeners after connection
     setupSocketListeners();
+    renewSessionIfDue();
+  }
+
+  // The session is renewed while the page is open, and when it comes back after a sleep
+  setInterval(renewSessionIfDue, RENEW_CHECK_MS);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') renewSessionIfDue();
+  });
+}
+
+// A session's token lasts 30 days (server/utils/tokens.js). While the page is used, it renews
+// the token once a day, so that someone who keeps playing is never signed out in the middle
+// of a game; a password change or "sign out everywhere" still ends it at once.
+const RENEW_AFTER_MS = 24 * 60 * 60 * 1000;
+const RENEW_CHECK_MS = 60 * 60 * 1000;
+let renewingSession = false;
+
+async function renewSessionIfDue() {
+  if (!token || isAnonymous || renewingSession) return;
+  const issuedAt = (tokenPayload(token)?.iat ?? 0) * 1000;
+  if (Date.now() - issuedAt < RENEW_AFTER_MS) return;
+
+  const renewedToken = token;
+  renewingSession = true;
+  try {
+    const response = await api.renewToken();
+    // Signed out, or another token came meanwhile (a password change)
+    if (token !== renewedToken || !response?.token) return;
+    token = response.token;
+    localStorage.setItem('token', token);
+    api.setToken(token);
+    socket.updateToken(token);
+  } catch (error) {
+    // An ended session signs the page out (api.onSessionExpired); other errors try again later
+    debugLog('Session renewal failed:', error);
+  } finally {
+    renewingSession = false;
   }
 }
 
@@ -252,12 +291,12 @@ async function handleRegister() {
 }
 
 // Leaving the room drops the open character sheet
-function confirmDiscardUnsavedSheet() {
-  return !characterSheet.hasUnsavedChanges() || confirm(i18n.t('room.unsavedChangesLeave'));
+async function confirmDiscardUnsavedSheet() {
+  return !characterSheet.hasUnsavedChanges() || confirmDialog(i18n.t('room.unsavedChangesLeave'));
 }
 
-function handleLogout() {
-  if (!confirmDiscardUnsavedSheet()) return;
+async function handleLogout() {
+  if (!(await confirmDiscardUnsavedSheet())) return;
 
   localStorage.removeItem('token');
   localStorage.removeItem('user');
@@ -337,6 +376,11 @@ function setupRoomListeners() {
   document.getElementById('new-room-key-btn').addEventListener('click', handleNewRoomKey);
   document.getElementById('change-password-btn').addEventListener('click', handleChangePassword);
   document.getElementById('delete-account-btn').addEventListener('click', handleDeleteAccount);
+  document.getElementById('sign-out-everywhere-btn').addEventListener('click', handleSignOutEverywhere);
+  document.getElementById('dice-expression-btn').addEventListener('click', handleRollExpression);
+  document.getElementById('dice-expression-input').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') handleRollExpression();
+  });
 
   // "View rooms" on a world filters the room list
   document.addEventListener('worldSelected', (e) => {
@@ -491,9 +535,9 @@ async function handleJoinRoom(roomId) {
   }
 }
 
-function handleLeaveRoom() {
+async function handleLeaveRoom() {
   if (!currentRoom) return;
-  if (!confirmDiscardUnsavedSheet()) return;
+  if (!(await confirmDiscardUnsavedSheet()) || !currentRoom) return;
 
   socket.leaveRoom(currentRoom.id);
 
@@ -512,12 +556,10 @@ function handleLeaveRoom() {
 async function handleDeleteRoom() {
   if (!currentRoom) return;
 
-  // Confirm deletion
-  if (!confirm(i18n.t('messages.deleteRoomConfirm'))) {
-    return;
-  }
-
   const roomId = currentRoom.id;
+  if (!(await confirmDialog(i18n.t('messages.deleteRoomConfirm'), { danger: true }))) return;
+  // The page may have left the room while the dialog was open
+  if (!currentRoom || currentRoom.id !== roomId) return;
   // The server tells everyone in the room it is gone (room:deleted), this page too
   deletingRoomId = roomId;
 
@@ -584,9 +626,9 @@ function leaveRemovedRoom(reason) {
 // with the new key to their own characters.
 async function handleNewRoomKey() {
   if (!currentRoom) return;
-  if (!confirm(i18n.t('messages.confirmNewRoomKey'))) return;
-
   const roomId = currentRoom.id;
+  if (!(await confirmDialog(i18n.t('messages.confirmNewRoomKey')))) return;
+  if (!currentRoom || currentRoom.id !== roomId) return;
   try {
     const { roomKey } = await api.changeRoomKey(roomId);
     if (currentRoom && currentRoom.id === roomId) showRoomKey(roomKey);
@@ -651,7 +693,7 @@ async function handleDeleteAccount() {
     showMessage(i18n.t('account.enterPassword'), 'error');
     return;
   }
-  if (!confirm(i18n.t('account.deleteConfirm'))) return;
+  if (!(await confirmDialog(i18n.t('account.deleteConfirm'), { danger: true }))) return;
 
   socket.endingSession = true;
   try {
@@ -667,6 +709,25 @@ async function handleDeleteAccount() {
   }
 }
 
+// Ends every session of the account, on every device: this page signs out too
+async function handleSignOutEverywhere() {
+  if (!(await confirmDialog(i18n.t('account.signOutEverywhereConfirm')))) return;
+
+  socket.endingSession = true;
+  try {
+    await api.signOutEverywhere();
+    localStorage.removeItem('token');
+    localStorage.removeItem('user');
+    resetToSignedOut();
+    showAuthSection();
+    showMessage(i18n.t('account.signedOutEverywhere'), 'success');
+  } catch (error) {
+    showMessage(error.message || i18n.t('account.failedToSignOutEverywhere'), 'error');
+  } finally {
+    socket.endingSession = false;
+  }
+}
+
 function handleRollDice(diceValue) {
   if (!currentRoom) return;
 
@@ -674,11 +735,21 @@ function handleRollDice(diceValue) {
     showMessage(i18n.t('messages.selectDiceFirst'), 'error');
     return;
   }
-  
-  // Server expects 'd' prefix format
-  const diceType = `d${diceValue}`;
 
-  socket.rollDice(currentRoom.id, diceType, null);
+  // Server expects 'd' prefix format
+  socket.rollDice(currentRoom.id, { diceType: `d${diceValue}` }, { hidden: hiddenRollChosen() });
+}
+
+// The dice written in the field: 3к6×5, 2к6+6, 1к3+1к4… (the server reads and rolls them)
+function handleRollExpression() {
+  if (!currentRoom) return;
+  const input = document.getElementById('dice-expression-input');
+  const expression = input.value.trim();
+  if (!expression) {
+    showMessage(i18n.t('dice.enterExpression'), 'error');
+    return;
+  }
+  socket.rollDice(currentRoom.id, { expression }, { hidden: hiddenRollChosen() });
 }
 
 // Socket listeners
@@ -741,8 +812,9 @@ function setupSocketListeners() {
       updateDicePermissionUI(allowClientDiceRolls);
     }
     
-    // The new key button, for the host
+    // The new key button and hidden rolls, for the host
     document.getElementById('new-room-key-btn').classList.toggle('hidden', !isHost);
+    showHiddenRollControl(isHost);
 
     // The name tokens and rolls go by: the host's may be one taken in this room
     nameInRoom = isAnonymous
@@ -905,6 +977,7 @@ function resetRoomView() {
   characterSheet.showLoading();
   document.getElementById('participants-list').innerHTML = '';
   document.getElementById('dice-results').innerHTML = '';
+  showHiddenRollControl(false);
 }
 
 function showRoomView(isHost = false) {
@@ -1004,6 +1077,20 @@ function updateDicePermissionUI(allowClientDiceRolls) {
       diceButtons.style.opacity = '0.5';
     }
   }
+
+  // The dice field too (the server refuses players' rolls anyway)
+  const expressionRow = document.getElementById('dice-expression');
+  const canRoll = isHost || allowClientDiceRolls;
+  expressionRow?.classList.toggle('disabled', !canRoll);
+  expressionRow?.querySelectorAll('input, button').forEach((el) => { el.disabled = !canRoll; });
+}
+
+// The host may roll so that only they see the result; nobody else has the choice
+function showHiddenRollControl(isHost) {
+  const control = document.getElementById('hidden-roll-control');
+  if (!control) return;
+  control.classList.toggle('hidden', !isHost);
+  if (!isHost) document.getElementById('hidden-roll-checkbox').checked = false;
 }
 
 function updateParticipants(participants) {
@@ -1034,12 +1121,8 @@ const DICE_RESULTS_SHOWN = 10;
 function addRollToList(data) {
   const resultsDiv = document.getElementById('dice-results');
   const resultEl = document.createElement('div');
-  resultEl.className = `roll-result ${data.resultType || ''}`;
-
-  // Extract dice number and apply localized prefix
-  const diceNumber = data.diceType.replace(/^d/, '');
-  const localizedDiceType = `${i18n.t('room.dicePrefix')}${diceNumber}`;
-  resultEl.textContent = `${data.username} ${i18n.t('room.diceRolled')} ${localizedDiceType}: ${data.result}`;
+  resultEl.className = `roll-result ${data.resultType || ''}${data.hidden ? ' hidden-roll' : ''}`;
+  resultEl.textContent = describeRoll(data).text;
   resultsDiv.prepend(resultEl);
 
   while (resultsDiv.children.length > DICE_RESULTS_SHOWN) {
@@ -1095,12 +1178,8 @@ function processNextDiceAnimation() {
     return;
   }
   
-  // Extract dice number and apply localized prefix
-  const diceNumber = data.diceType.replace(/^d/, '');
-  const localizedDiceType = `${i18n.t('room.dicePrefix')}${diceNumber}`;
-  
-  // Set result text
-  resultText.textContent = `${data.username}: ${localizedDiceType} = ${data.result}`;
+  resultText.textContent = describeRoll(data).short;
+  overlay.dataset.level = data.resultType || '';
   
   // Reset animation by removing classes and forcing reflow
   overlay.classList.remove('show');
@@ -1125,50 +1204,6 @@ function processNextDiceAnimation() {
       processNextDiceAnimation();
     }, 200); // Wait for fade out animation
   }, 1000);
-}
-
-const MAX_MESSAGES = 3;
-const MESSAGE_TIME = 5000;
-
-// Toasts, top right, over the page's buttons: they must never stand in their way (see the
-// #message-container styles). At most three at a time; a message shown again replaces its copy.
-function showMessage(message, type = 'info') {
-  const container = document.getElementById('message-container');
-
-  for (const shown of container.querySelectorAll('.message')) {
-    if (shown.textContent === message && shown.classList.contains(type)) removeMessage(shown);
-  }
-  while (container.children.length >= MAX_MESSAGES) {
-    removeMessage(container.firstElementChild);
-  }
-
-  const messageEl = document.createElement('div');
-  messageEl.className = `message ${type}`;
-  messageEl.textContent = message;
-  if (type === 'error') messageEl.setAttribute('role', 'alert');
-  // On a touch screen a tap closes it (with a mouse, clicks go through it)
-  messageEl.addEventListener('click', () => removeMessage(messageEl));
-  messageEl.hideTimer = setTimeout(() => removeMessage(messageEl), MESSAGE_TIME);
-
-  container.appendChild(messageEl);
-}
-
-function removeMessage(messageEl) {
-  clearTimeout(messageEl.hideTimer);
-  messageEl.remove();
-}
-
-// With a mouse, a toast under the pointer turns see-through, to show the button under it
-function setupMessageSeeThrough() {
-  document.addEventListener('pointermove', (event) => {
-    if (event.pointerType !== 'mouse') return;
-    for (const messageEl of document.querySelectorAll('#message-container .message')) {
-      const box = messageEl.getBoundingClientRect();
-      const over = event.clientX >= box.left && event.clientX <= box.right &&
-        event.clientY >= box.top && event.clientY <= box.bottom;
-      messageEl.classList.toggle('see-through', over);
-    }
-  }, { passive: true });
 }
 
 function setupCopyButton(roomKey) {

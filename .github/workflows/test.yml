@@ -1,0 +1,67 @@
+# npm run lint and npm test on every push to main and every pull request, on PostgreSQL 18
+# and the runner's Chrome (see Tests in README.md)
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: ci-only-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
+    env:
+      DB_HOST: localhost
+      DB_PORT: 5432
+      DB_USER: postgres
+      DB_PASSWORD: ci-only-password
+      DB_NAME: cthulhu_vtt
+      TEST_DB_NAME: cthulhu_vtt_test
+      BROWSER_PATH: /usr/bin/google-chrome
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm run lint
+
+      # Ubuntu 24.04 keeps programs from making the user namespaces Chrome's sandbox needs
+      - name: Let Chrome use its sandbox
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - run: npm test
+
+      # Each failed suite's whole output, and the server's log of each run
+      - name: Keep the logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-logs
+          path: |
+            /tmp/cthulhu-vtt-tests-*/
+            /tmp/cthulhu-vtt-test-*/server.log
+          if-no-files-found: ignore

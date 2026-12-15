@@ -33,9 +33,10 @@ const join = async (socket, how) => {
   return state;
 };
 // Rolls and waits for the result everyone gets
-const roll = async (socket, roomId, diceType, skillValue = null) => {
+// diceType: a button's die ('d20'), or a check ({ kind, value })
+const roll = async (socket, roomId, diceType) => {
   const result = next(socket, 'dice:result');
-  socket.emit('dice:roll', { roomId, diceType, skillValue });
+  socket.emit('dice:roll', typeof diceType === 'string' ? { roomId, diceType } : { roomId, check: diceType });
   return result;
 };
 const until = async (fn, ms = 5000) => {
@@ -70,7 +71,7 @@ try {
   const rolled = [];
   rolled.push(await roll(ghoul, room.id, 'd6'));
   rolled.push(await roll(player, room.id, 'd20'));
-  rolled.push(await roll(keeper, room.id, 'd100', 50));
+  rolled.push(await roll(keeper, room.id, { kind: 'value', value: 50 }));
   await until(async () => (await kept(room.id)) === 3);
 
   const late = await connect(keeperToken);
@@ -79,7 +80,10 @@ try {
   const history = lateState?.diceHistory || [];
   check('H1 a player entering later gets the rolls, oldest first, with their names', JSON.stringify(brief(history)) === JSON.stringify(brief(rolled)), `${brief(history)} vs ${brief(rolled)}`);
   check('H2 the guest\'s roll is kept (it has no user)', history[0]?.username === 'Ghoul' && history[0]?.userId === null, JSON.stringify(history[0]));
-  check('H3 a d100 skill roll keeps its result type', history[2]?.resultType === rolled[2]?.resultType && ['critical_success', 'success', 'failure', 'critical_failure'].includes(history[2]?.resultType), JSON.stringify(history[2]));
+  check('H3 a check keeps its level and details', history[2]?.resultType === rolled[2]?.resultType &&
+    ['critical_success', 'extreme_success', 'hard_success', 'success', 'failure', 'critical_failure'].includes(history[2]?.resultType) &&
+    ['kind', 'value', 'bonus', 'penalty', 'units'].every((k) => history[2]?.details?.[k] === rolled[2]?.details?.[k]) &&
+    history[2].details.value === 50 && JSON.stringify(history[2].details.tens) === JSON.stringify(rolled[2].details.tens), JSON.stringify(history[2]));
   check('H4 each roll has its time', history.every((r) => !Number.isNaN(Date.parse(r.timestamp))));
   late.close();
 

@@ -85,6 +85,16 @@ class API {
     });
   }
 
+  // A fresh token for this session (see renewSessionIfDue in main.js): { token }
+  async renewToken() {
+    return this.request('/auth/renew', { method: 'POST' });
+  }
+
+  // Ends every session of the account, this page's too
+  async signOutEverywhere() {
+    return this.request('/auth/sign-out-everywhere', { method: 'POST' });
+  }
+
   // Worlds
   async createWorld(name) {
     return this.request('/worlds', {
@@ -174,10 +184,12 @@ class API {
     return this.request(`/rooms/${roomId}/config`);
   }
 
-  async updateRoomConfig(roomId, config) {
+  // revision: the config revision the page's copy came from. If another of the host's pages
+  // saved in between, the server refuses (409, code CONFIG_CONFLICT). Returns { revision }.
+  async updateRoomConfig(roomId, config, revision) {
     return this.request(`/rooms/${roomId}/config`, {
       method: 'PUT',
-      body: JSON.stringify({ config })
+      body: JSON.stringify({ config, revision })
     });
   }
 

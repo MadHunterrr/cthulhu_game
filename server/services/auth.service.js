@@ -1,7 +1,7 @@
 import bcrypt from 'bcrypt';
 import db from '../db/index.js';
 import { logger } from '../utils/logger.js';
-import { signUserToken } from '../utils/tokens.js';
+import { signUserToken, tokenIssuedAt } from '../utils/tokens.js';
 
 const SALT_ROUNDS = 10;
 
@@ -148,6 +148,23 @@ export const changePassword = async (userId, username, newPassword) => {
   // Issued at the change, so it counts
   return signUserToken({ userId, username, issuedAt: changedAt });
 };
+
+// Ends every session of the account, on every device, the one asking too ("sign out everywhere")
+export const endAllSessions = async (userId) => {
+  await db.query('UPDATE users SET tokens_valid_after = $1 WHERE id = $2', [new Date(), userId]);
+  logger.info('Signed out everywhere:', { userId });
+};
+
+// A fresh token for a session in use, so that it does not run out while the account is used.
+// It keeps the moment the session began: a password change or "sign out everywhere" since then
+// (even one made while this token was being made) ends it as well. A token from before that
+// moment was recorded counts from receivedAt, when the request came, before its token was checked.
+export const renewUserToken = (payload, receivedAt) =>
+  signUserToken({
+    userId: payload.userId,
+    username: payload.username,
+    issuedAt: tokenIssuedAt(payload) ?? receivedAt
+  });
 
 // Deletes the account with everything that is its own: its worlds and rooms, its characters
 // in other rooms, its rolls. Returns what the pages still open there must hear about:

@@ -1,0 +1,46 @@
+# The game and its database on one machine (see docs/deployment.md):
+#   docker compose up -d --build
+# Settings come from .env beside this file: DB_PASSWORD and JWT_SECRET at least.
+services:
+  db:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DB_USER:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      POSTGRES_DB: ${DB_NAME:-cthulhu_vtt}
+    volumes:
+      # PostgreSQL 18 images keep their data under /var/lib/postgresql/18/docker
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: ${DB_NAME:-cthulhu_vtt}
+      DB_USER: ${DB_USER:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      # nginx in front (see docs/deployment.md). Set it to 0 if players connect to port 3000 directly.
+      TRUST_PROXY: ${TRUST_PROXY:-1}
+      CLIENT_URL: ${CLIENT_URL:-}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    ports:
+      # Only this machine (nginx) reaches the game; for a game without nginx, see docs/deployment.md
+      - "127.0.0.1:${APP_PORT:-3000}:3000"
+    volumes:
+      - uploads:/data/uploads
+
+volumes:
+  db-data:
+  uploads:

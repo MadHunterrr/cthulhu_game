@@ -4,7 +4,7 @@
 // Like newPage, plus: room:state can be held back (window.__holdState) and released later
 import {
   BASE, check, crash, pageErrors, consoleErrors, finish, startServer, stopServer,
-  api, launchBrowser, click, msgs, text, waitText, leaveRoom
+  api, launchBrowser, click, msgs, text, waitText, leaveRoom, answerAppDialogs
 } from '../helpers/harness.js';
 
 async function newHoldPage(browser, label) {
@@ -21,6 +21,7 @@ async function newHoldPage(browser, label) {
   });
   page.on('pageerror', e => pageErrors.push(`${label}: ${e.message}`));
   page.on('console', m => { if (m.type() === 'error') consoleErrors.push(`${label}: ${m.text()}`); });
+  await answerAppDialogs(page);
   await page.evaluateOnNewDocument(() => {
     window.__msgs = [];
     new MutationObserver(records => records.forEach(r => r.addedNodes.forEach(n => {

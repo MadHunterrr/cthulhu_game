@@ -1,5 +1,8 @@
 import { api } from './api.js';
 import { i18n } from './i18n.js';
+import { showMessage, confirmDialog, promptDialog } from './dialogs.js';
+
+const MAX_WORLD_NAME_LENGTH = 100;
 
 // What is wrong with the name the server refused (empty, too long), in the page's language
 const nameErrorMessage = (error) => (error?.status === 400 ? error.message : null);
@@ -114,7 +117,7 @@ export class WorldManager {
   }
 
   async createWorld() {
-    const name = prompt(i18n.t('worlds.enterWorldName'));
+    const name = await promptDialog(i18n.t('worlds.enterWorldName'), '', { maxLength: MAX_WORLD_NAME_LENGTH });
     if (!name || !name.trim()) return;
 
     try {
@@ -122,7 +125,7 @@ export class WorldManager {
       await this.loadWorlds(); // This will update both list and selector
     } catch (error) {
       console.error('Failed to create world:', error);
-      alert(nameErrorMessage(error) || i18n.t('worlds.createError'));
+      showMessage(nameErrorMessage(error) || i18n.t('worlds.createError'), 'error');
     }
   }
 
@@ -130,7 +133,7 @@ export class WorldManager {
     const world = this.worlds.find(w => w.id === worldId);
     if (!world) return;
 
-    const newName = prompt(i18n.t('worlds.enterNewName'), world.name);
+    const newName = await promptDialog(i18n.t('worlds.enterNewName'), world.name, { maxLength: MAX_WORLD_NAME_LENGTH });
     if (!newName || !newName.trim() || newName.trim() === world.name) return;
 
     try {
@@ -139,7 +142,7 @@ export class WorldManager {
       document.dispatchEvent(new CustomEvent('worldsChanged'));
     } catch (error) {
       console.error('Failed to rename world:', error);
-      alert(nameErrorMessage(error) || i18n.t('worlds.renameError'));
+      showMessage(nameErrorMessage(error) || i18n.t('worlds.renameError'), 'error');
     }
   }
 
@@ -147,7 +150,7 @@ export class WorldManager {
     const world = this.worlds.find(w => w.id === worldId);
     if (!world) return;
 
-    if (!confirm(i18n.t('worlds.confirmDelete', { name: world.name }))) return;
+    if (!(await confirmDialog(i18n.t('worlds.confirmDelete', { name: world.name }), { danger: true }))) return;
 
     try {
       await api.deleteWorld(worldId);
@@ -157,7 +160,7 @@ export class WorldManager {
       document.dispatchEvent(new CustomEvent('worldsChanged'));
     } catch (error) {
       console.error('Failed to delete world:', error);
-      alert(i18n.t('worlds.deleteError'));
+      showMessage(i18n.t('worlds.deleteError'), 'error');
     }
   }
 

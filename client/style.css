@@ -890,6 +890,60 @@ header h1 {
   background: rgba(255, 0, 0, 0.1);
 }
 
+.roll-result.extreme_success {
+  border-left-color: #40e040;
+  background: rgba(64, 224, 64, 0.1);
+}
+
+.roll-result.hard_success {
+  border-left-color: #70e870;
+  background: rgba(112, 232, 112, 0.1);
+}
+
+/* A hidden roll: only the Keeper sees it */
+.roll-result.hidden-roll {
+  border-style: dashed;
+  border-width: 1px 1px 1px 3px;
+  border-color: #555;
+  opacity: 0.85;
+}
+
+/* Several dice and numbers at once: 3d6×5, 2d6+6 */
+.dice-expression {
+  display: flex;
+  gap: 6px;
+}
+
+.dice-expression input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid #444;
+  background: #0a0a0a;
+  color: #e0e0e0;
+  border-radius: 4px;
+  font-size: 14px;
+}
+
+.dice-expression input:disabled,
+.dice-expression button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.hidden-roll-control {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: #bbb;
+  cursor: pointer;
+}
+
+.hidden-roll-control.hidden {
+  display: none;
+}
+
 /* Dice Roll Animation Overlay */
 .dice-roll-overlay {
   position: fixed;
@@ -966,7 +1020,7 @@ header h1 {
 /* Messages */
 /* Toasts sit over the page's top-right buttons, so they never stand in their way (see
    showMessage in main.js): with a mouse, clicks go through them, and one under the pointer
-   turns see-through; on a touch screen, a tap closes one. */
+   turns see-through; on a touch screen, a tap closes one (see dialogs.js). */
 #message-container {
   position: fixed;
   top: 20px;
@@ -1730,7 +1784,8 @@ header h1 {
   gap: 10px;
 }
 
-.characteristic-item label {
+.characteristic-item label,
+.characteristic-item .roll-btn {
   display: block;
   font-size: 13px;
   color: #888;
@@ -1778,7 +1833,8 @@ header h1 {
   gap: 10px;
 }
 
-.derived-item label {
+.derived-item label,
+.derived-item .roll-btn {
   font-size: 13px;
   color: #888;
   font-weight: 600;
@@ -1840,7 +1896,8 @@ header h1 {
   flex-shrink: 0;
 }
 
-.skill-item > label {
+.skill-item > label,
+.skill-item > .roll-btn {
   flex: 1;
   min-width: 150px;
 }
@@ -2129,7 +2186,8 @@ header h1 {
   font-size: 13px;
 }
 
-.skill-item label {
+.skill-item label,
+.skill-item .roll-btn {
   font-size: 13px;
   color: #ccc;
 }
@@ -2645,7 +2703,8 @@ header h1 {
   }
 
   /* The three values share what the name leaves */
-  .characteristic-item label {
+  .characteristic-item label,
+  .characteristic-item .roll-btn {
     min-width: 36px;
   }
 
@@ -2767,9 +2826,151 @@ header h1 {
   }
 
   /* Derived values: the name above, the values under it */
-  .derived-item label {
+  .derived-item label,
+  .derived-item .roll-btn {
     flex: 1 1 100%;
     min-width: 0;
   }
 }
 
+/* Rolls from the card: a name that rolls its check looks like the name, underlined.
+   Its size and colour come from the rules of its place (.characteristic-item .roll-btn…) */
+.roll-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+}
+
+.roll-btn:hover,
+.roll-btn:focus-visible {
+  color: #d4af37;
+  text-decoration-style: solid;
+}
+
+.weapon-damage {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+}
+
+.weapon-damage input {
+  flex: 1 1 auto;
+  width: 100%;
+}
+
+.roll-damage-btn {
+  flex: 0 0 auto;
+  padding: 2px 6px;
+  background: #1a1a1a;
+  border: 1px solid #444;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.roll-damage-btn:hover {
+  border-color: #d4af37;
+}
+
+.derived-hint {
+  grid-column: 1 / -1;
+  font-size: 12px;
+  color: #777;
+}
+
+/* The page's own dialogs (dialogs.js), in place of the browser's alert, confirm and prompt.
+   Under the toasts, so a message shown meanwhile stays readable */
+.app-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 990;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.6);
+}
+
+.app-dialog {
+  width: min(420px, 100%);
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+  padding: 20px;
+  background: #1f1f1f;
+  border: 1px solid #444;
+  border-radius: 8px;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.6);
+  color: #e0e0e0;
+}
+
+.app-dialog-title {
+  margin-bottom: 12px;
+  font-size: 18px;
+  color: #d4af37;
+  overflow-wrap: anywhere;
+}
+
+.app-dialog-message {
+  margin-bottom: 14px;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.app-dialog-input,
+.roll-dialog-field input,
+.roll-dialog-field select {
+  width: 100%;
+  padding: 8px;
+  background: #0a0a0a;
+  color: #e0e0e0;
+  border: 1px solid #444;
+  border-radius: 4px;
+  font-size: 15px;
+}
+
+.app-dialog-input {
+  margin-bottom: 14px;
+}
+
+.app-dialog-buttons {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.app-dialog-buttons .btn-small {
+  min-width: 90px;
+  padding: 8px 14px;
+  font-size: 14px;
+}
+
+.btn-small.app-dialog-primary {
+  background: #8b0000;
+}
+
+.btn-small.app-dialog-primary:hover {
+  background: #a00000;
+}
+
+/* A check's dialog: its value, extra dice and, for sanity, the loss */
+.roll-dialog-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.roll-dialog-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  color: #aaa;
+}

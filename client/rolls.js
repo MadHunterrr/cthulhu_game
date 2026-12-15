@@ -1,0 +1,100 @@
+// How rolls read on the page: the dice results list and the overlay. The server sends what was
+// rolled (see handleRollDice in server/socket/handlers.js); the words come from the interface's
+// language, so that everyone reads a roll in their own.
+import { i18n } from './i18n.js';
+import { sheetTerm } from './sheetTerms.js';
+
+// "3d6×5" as the interface writes dice (3к6×5 in Ukrainian)
+export function localizeDice(expression) {
+  return String(expression).replace(/(\d*)d(\d+)/g, (all, count, sides) => `${count}${i18n.t('room.dicePrefix')}${sides}`);
+}
+
+// What a check was made against, in the interface's language: a skill (with its specialty),
+// a characteristic, Sanity, Luck or a value typed in
+export function checkLabel(details = {}) {
+  switch (details.kind) {
+    case 'characteristic': {
+      const key = `room.char_${details.label}`;
+      const name = i18n.t(key);
+      return name === key ? details.label : name;
+    }
+    case 'sanity':
+      return i18n.t('room.sanity');
+    case 'luck':
+      return i18n.t('room.luck');
+    case 'value':
+      return i18n.t('dice.valueCheck');
+    default: {
+      const label = String(details.label ?? '');
+      const split = label.indexOf(': ');
+      return split < 0
+        ? sheetTerm('skill', label)
+        : `${sheetTerm('skill', label.slice(0, split))}: ${sheetTerm('specialty', label.slice(split + 2))}`;
+    }
+  }
+}
+
+export const levelText = (level) => (level ? i18n.t(`dice.levels.${level}`) : '');
+
+// "4+3+4" for an expression's dice and numbers, "×5" after them
+function expressionBreakdown(details) {
+  const parts = (details.terms || []).map((term, i) => {
+    const sign = term.sign < 0 ? '−' : (i > 0 ? '+' : '');
+    const value = term.constant !== undefined ? term.constant : (term.rolls || []).join('+');
+    return term.constant === undefined && (term.rolls || []).length > 1 && (details.terms.length > 1 || term.sign < 0)
+      ? `${sign}(${value})`
+      : `${sign}${value}`;
+  }).join('');
+  return details.multiplier > 1 ? `(${parts})×${details.multiplier}` : parts;
+}
+
+// The d100 results of a check with bonus or penalty dice: each tens die with the units die
+function checkCandidates(details) {
+  if (!Array.isArray(details.tens) || details.tens.length < 2) return '';
+  const results = details.tens.map((ten) => (ten + details.units) || 100);
+  const which = details.bonus > details.penalty ? 'dice.bonusDice' : 'dice.penaltyDice';
+  return ` [${i18n.t(which, { count: details.tens.length - 1 })}: ${results.join(', ')}]`;
+}
+
+function sanityLossText(loss) {
+  if (!loss) return '';
+  const text = i18n.t('dice.sanityLossResult', { expression: localizeDice(loss.expression), total: loss.total });
+  return `; ${text}${loss.maximum ? ` ${i18n.t('dice.lossMaximum')}` : ''}`;
+}
+
+// { text, short }: the line for the results list, and the overlay's shorter one
+export function describeRoll(data) {
+  const who = data.details?.characterName && data.details.characterName !== data.username
+    ? `${data.username} (${data.details.characterName})`
+    : data.username;
+  const hidden = data.hidden ? `🔒 ${i18n.t('dice.hiddenMark')}: ` : '';
+
+  if (data.diceType === 'check' && data.details) {
+    const details = data.details;
+    const label = `${checkLabel(details)} ${details.value}`;
+    const level = levelText(data.resultType);
+    const text = `${hidden}${who}: ${label}${checkCandidates(details)} → ${data.result} — ${level}${sanityLossText(details.loss)}`;
+    const short = `${who}: ${label} → ${data.result}, ${level}`;
+    return { text, short };
+  }
+
+  if (data.diceType === 'expression' && data.details) {
+    const expression = localizeDice(data.details.expression);
+    const breakdown = expressionBreakdown(data.details);
+    const text = `${hidden}${who} ${i18n.t('room.diceRolled')} ${expression}: ${data.result} (${breakdown})`;
+    return { text, short: `${who}: ${expression} = ${data.result}` };
+  }
+
+  const dice = localizeDice(`${String(data.diceType).replace(/^d/, '1d')}`).replace(/^1/, '');
+  return {
+    text: `${hidden}${who} ${i18n.t('room.diceRolled')} ${dice}: ${data.result}`,
+    short: `${who}: ${dice} = ${data.result}`
+  };
+}
+
+// Whether the host ticked "hidden roll" (the box only the host's page shows, see main.js)
+export function hiddenRollChosen() {
+  const control = document.getElementById('hidden-roll-control');
+  const box = document.getElementById('hidden-roll-checkbox');
+  return Boolean(box?.checked && control && !control.classList.contains('hidden'));
+}

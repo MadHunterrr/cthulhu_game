@@ -3,6 +3,18 @@ import { api } from './api.js';
 import { i18n } from './i18n.js';
 import { socket as socketClient } from './socket.js';
 import { escapeHtml as esc, safeImageUrl, ROOM_IMAGE_TYPES, isRoomImageType, uploadErrorMessage } from './utils.js';
+import { showMessage, confirmDialog, promptDialog, noticeDialog, openDialog } from './dialogs.js';
+import { sheetTerm, skillKey } from './sheetTerms.js';
+import { checkLabel, hiddenRollChosen, localizeDice } from './rolls.js';
+import { derivedValues, normalizeDamageBonus, expandDamageBonus } from './characterRules.js';
+
+const MAX_NPC_NAME_LENGTH = 100;
+
+// A label that rolls a check when the sheet's reader may roll for the character, plain text
+// otherwise. data-roll-*: what to check (see rollFromSheet)
+const rollLabel = (canRoll, text, attributes, tag = 'label') => canRoll
+  ? `<button type="button" class="roll-btn" ${attributes} title="${esc(i18n.t('dice.rollCheckTitle'))}">${text}</button>`
+  : `<${tag}>${text}</${tag}>`;
 
 // A guest's character: no account behind it, and not an NPC
 const isGuestCharacter = (character) => character.user_id === null && character.character_type !== 'npc';
@@ -320,14 +332,14 @@ class CharacterSheet {
       this.selectCharacter(response.character.id);
     } catch (error) {
       console.error('Failed to create character:', error);
-      alert(i18n.t('messages.failedToCreateCharacter'));
+      showMessage(i18n.t('messages.failedToCreateCharacter'), 'error');
     }
   }
 
   async createNewNPC() {
     // Prompt for custom NPC name
-    const npcName = prompt(i18n.t('messages.enterNPCName'), '');
-    if (!npcName || !npcName.trim()) {
+    const npcName = await promptDialog(i18n.t('messages.enterNPCName'), '', { maxLength: MAX_NPC_NAME_LENGTH });
+    if (!npcName || !npcName.trim() || !this.currentRoom) {
       return; // User cancelled or entered empty name
     }
 
@@ -345,16 +357,19 @@ class CharacterSheet {
       this.selectCharacter(response.character.id);
     } catch (error) {
       console.error('Failed to create NPC:', error);
-      alert(i18n.t('messages.failedToCreateNPC'));
+      showMessage(i18n.t('messages.failedToCreateNPC'), 'error');
     }
   }
 
-  selectCharacter(characterId) {
+  async selectCharacter(characterId) {
     // Already open: re-opening would throw away the user's edits
     if (this.sheet?.characterId === characterId) return;
 
-    if (this.hasUnsavedChanges() && !confirm(i18n.t('room.unsavedChangesConfirm'))) {
-      return;
+    if (this.hasUnsavedChanges()) {
+      const sheet = this.sheet;
+      if (!(await confirmDialog(i18n.t('room.unsavedChangesConfirm')))) return;
+      // Meanwhile the sheet may have been saved, closed or replaced, or the character deleted
+      if (this.sheet !== sheet || !this.characters.has(characterId)) return;
     }
 
     this.selectedCharacterId = characterId;
@@ -513,7 +528,7 @@ class CharacterSheet {
               ${this.isHost ? `
               <div class="char-field">
                 <label>${i18n.t('room.status')}</label>
-                <input type="text" data-info="status" value="${esc(data.investigatorInfo?.status || 'alive')}" />
+                <input type="text" data-info="status" value="${esc(sheetTerm('status', data.investigatorInfo?.status || 'alive'))}" />
               </div>
               ` : ''}
             </div>
@@ -634,6 +649,7 @@ class CharacterSheet {
     container.scrollTop = keepScroll ? scrollTop : 0;
   }
 
+  // canEdit: the reader may also roll checks for the character (its owner, or the host)
   renderCharacteristics(characteristics = {}, canEdit) {
     const chars = ['strength', 'constitution', 'size', 'dexterity', 'appearance', 'intelligence', 'power', 'education'];
     return chars.map(char => {
@@ -642,7 +658,7 @@ class CharacterSheet {
       const fifth = charData.fifth || Math.floor((charData.value || 50) / 5);
       return `
         <div class="characteristic-item">
-          <label>${i18n.t(`room.char_${char}`)}</label>
+          ${rollLabel(canEdit, esc(i18n.t(`room.char_${char}`)), `data-roll-kind="characteristic" data-roll-label="${char}"`)}
           <input type="number" data-char="${char}" data-field="value" value="${esc(charData.value || 50)}" ${canEdit ? '' : 'readonly'} />
           <input type="number" data-char="${char}" data-field="half" value="${esc(half)}" readonly />
           <input type="number" data-char="${char}" data-field="fifth" value="${esc(fifth)}" readonly />
@@ -656,7 +672,7 @@ class CharacterSheet {
     const sanity = derived.sanityPoints || { current: 50, maximum: 99, startingValue: 50 };
     const mp = derived.magicPoints || { current: 10, maximum: 10 };
     const luck = derived.luck || { current: 50, maximum: 50 };
-    
+
     return `
       <div class="derived-item">
         <label>${i18n.t('room.hitPoints')}</label>
@@ -665,11 +681,11 @@ class CharacterSheet {
         <input type="number" data-derived="hp-max" value="${esc(hp.maximum)}" ${canEdit ? '' : 'readonly'} />
       </div>
       <div class="derived-item">
-        <label>${i18n.t('room.sanity')}</label>
+        ${rollLabel(canEdit, esc(i18n.t('room.sanity')), 'data-roll-kind="sanity"')}
         <input type="number" data-derived="sanity-current" value="${esc(sanity.current)}" ${canEdit ? '' : 'readonly'} />
         <span>/</span>
         <input type="number" data-derived="sanity-max" value="${esc(sanity.maximum)}" ${canEdit ? '' : 'readonly'} />
-        <span class="derived-note">${esc(i18n.t('room.startingSanity', { value: sanity.startingValue }))}</span>
+        <span class="derived-note" data-derived-note="starting-sanity">${esc(i18n.t('room.startingSanity', { value: sanity.startingValue }))}</span>
       </div>
       <div class="derived-item">
         <label>${i18n.t('room.magic')}</label>
@@ -678,7 +694,7 @@ class CharacterSheet {
         <input type="number" data-derived="mp-max" value="${esc(mp.maximum)}" ${canEdit ? '' : 'readonly'} />
       </div>
       <div class="derived-item">
-        <label>${i18n.t('room.luck')}</label>
+        ${rollLabel(canEdit, esc(i18n.t('room.luck')), 'data-roll-kind="luck"')}
         <input type="number" data-derived="luck-current" value="${esc(luck.current)}" ${canEdit ? '' : 'readonly'} />
         <span>/</span>
         <input type="number" data-derived="luck-max" value="${esc(luck.maximum)}" ${canEdit ? '' : 'readonly'} />
@@ -695,18 +711,20 @@ class CharacterSheet {
         <label>${i18n.t('room.damageBonus')}</label>
         <input type="text" data-derived="damage-bonus" value="${esc(derived.damageBonus || '0')}" ${canEdit ? '' : 'readonly'} />
       </div>
+      ${canEdit ? `<p class="derived-hint">${esc(i18n.t('room.derivedHint'))}</p>` : ''}
     `;
   }
 
   renderSkills(skills = {}, canEdit) {
-    const skillEntries = Object.entries(skills);
-    
-    // Sort skills alphabetically by skill name
-    skillEntries.sort((a, b) => a[0].localeCompare(b[0]));
-    
-    return skillEntries.map(([rawSkillName, skillData]) => {
+    // Skills read in the interface's language (see sheetTerms.js), sorted as they read
+    const skillEntries = Object.entries(skills)
+      .map(([rawSkillName, skillData]) => ({ rawSkillName, skillData, shownName: sheetTerm('skill', rawSkillName) }));
+    skillEntries.sort((a, b) => a.shownName.localeCompare(b.shownName));
+
+    return skillEntries.map(({ rawSkillName, skillData, shownName }) => {
       // Skill names are object keys from the character data, so escape them too
       const skillName = esc(rawSkillName);
+      const label = esc(shownName);
 
       // Handle array skills (like artCraft, fighting, firearms, etc.)
       if (Array.isArray(skillData)) {
@@ -721,9 +739,9 @@ class CharacterSheet {
                   ${skill.checked ? 'checked' : ''} ${canEdit ? '' : 'disabled'} />
                 ${canEdit ? `<button class="remove-skill-btn" data-skill="${skillName}" data-index="${index}">−</button>` : ''}
               </div>
-              <label>${skillName}:</label>
+              ${rollLabel(canEdit, `${label}:`, `data-roll-kind="skill" data-roll-label="${skillName}" data-roll-index="${index}"`)}
               <input type="text" class="skill-specialty" data-skill="${skillName}" data-index="${index}" data-field="specialty"
-                value="${esc(specialty)}" placeholder="${i18n.t('room.specialtyName')}" ${canEdit ? '' : 'readonly'} />
+                value="${esc(sheetTerm('specialty', specialty))}" placeholder="${i18n.t('room.specialtyName')}" ${canEdit ? '' : 'readonly'} />
               <div class="skill-values">
                 <input type="number" data-skill="${skillName}" data-index="${index}" data-field="value"
                   value="${esc(skill.value || 0)}" ${canEdit ? '' : 'readonly'} />
@@ -739,7 +757,7 @@ class CharacterSheet {
         return `
           <div class="skill-array-group">
             ${skillsHtml}
-            ${canEdit ? `<button class="add-skill-btn" data-skill="${skillName}">+ ${i18n.t('room.addSkill')} ${skillName}</button>` : ''}
+            ${canEdit ? `<button class="add-skill-btn" data-skill="${skillName}">+ ${i18n.t('room.addSkill')} ${label}</button>` : ''}
           </div>
         `;
       }
@@ -751,7 +769,7 @@ class CharacterSheet {
         <div class="skill-item">
           <input type="checkbox" data-skill="${skillName}" data-field="checked"
             ${skillData.checked ? 'checked' : ''} ${canEdit ? '' : 'disabled'} />
-          <label>${skillName}</label>
+          ${rollLabel(canEdit, label, `data-roll-kind="skill" data-roll-label="${skillName}"`)}
           <div class="skill-values">
             <input type="number" data-skill="${skillName}" data-field="value"
               value="${esc(skillData.value || 0)}" ${canEdit ? '' : 'readonly'} />
@@ -783,9 +801,12 @@ class CharacterSheet {
         </div>
         ${weapons.map((weapon, index) => `
           <div class="weapon-item">
-            <input type="text" data-combat="weapon-name" data-index="${index}" value="${esc(weapon.name || '')}" placeholder="${i18n.t('room.weaponPlaceholder')}" ${canEdit ? '' : 'readonly'} />
-            <input type="text" data-combat="weapon-skill" data-index="${index}" value="${esc(weapon.skill || '')}" placeholder="${i18n.t('room.skillPlaceholder')}" ${canEdit ? '' : 'readonly'} />
-            <input type="text" data-combat="weapon-damage" data-index="${index}" value="${esc(weapon.damage || '')}" placeholder="${i18n.t('room.damagePlaceholder')}" ${canEdit ? '' : 'readonly'} />
+            <input type="text" data-combat="weapon-name" data-index="${index}" value="${esc(sheetTerm('weapon', weapon.name || ''))}" placeholder="${i18n.t('room.weaponPlaceholder')}" ${canEdit ? '' : 'readonly'} />
+            <input type="text" data-combat="weapon-skill" data-index="${index}" value="${esc(sheetTerm('weaponSkill', weapon.skill || ''))}" placeholder="${i18n.t('room.skillPlaceholder')}" ${canEdit ? '' : 'readonly'} />
+            <div class="weapon-damage">
+              <input type="text" data-combat="weapon-damage" data-index="${index}" value="${esc(sheetTerm('damage', weapon.damage || ''))}" placeholder="${i18n.t('room.damagePlaceholder')}" ${canEdit ? '' : 'readonly'} />
+              ${canEdit ? `<button type="button" class="roll-damage-btn" data-index="${index}" title="${esc(i18n.t('dice.rollDamageTitle'))}" aria-label="${esc(i18n.t('dice.rollDamageTitle'))}">🎲</button>` : ''}
+            </div>
             <input type="text" data-combat="weapon-range" data-index="${index}" value="${esc(weapon.range || '')}" placeholder="${i18n.t('room.rangePlaceholder')}" ${canEdit ? '' : 'readonly'} />
             <input type="number" data-combat="weapon-attacks" data-index="${index}" value="${esc(weapon.attacks || 1)}" placeholder="${i18n.t('room.attacksPlaceholder')}" ${canEdit ? '' : 'readonly'} />
             <input type="text" data-combat="weapon-ammo" data-index="${index}" value="${esc(weapon.ammo || '')}" placeholder="${i18n.t('room.ammoPlaceholder')}" ${canEdit ? '' : 'readonly'} />
@@ -800,7 +821,7 @@ class CharacterSheet {
         <label>${i18n.t('room.armorRating')}:</label>
         <input type="number" data-combat="armor-rating" value="${esc(combat.armorRating || 0)}" ${canEdit ? '' : 'readonly'} />
         <label>${i18n.t('room.armorDescription')}:</label>
-        <input type="text" data-combat="armor-desc" value="${esc(combat.armorDescription || i18n.t('messages.armorNone'))}" ${canEdit ? '' : 'readonly'} />
+        <input type="text" data-combat="armor-desc" value="${esc(sheetTerm('armor', combat.armorDescription || i18n.t('messages.armorNone')))}" ${canEdit ? '' : 'readonly'} />
       </div>
     `;
   }
@@ -1079,6 +1100,26 @@ class CharacterSheet {
       });
     });
 
+    // Checks: a characteristic's, a skill's, Sanity's or Luck's name rolls d100 against it
+    document.querySelectorAll('#character-sheet-container .roll-btn').forEach(button => {
+      button.onclick = () => this.rollFromSheet(characterId, button);
+    });
+
+    // A weapon's damage, with the character's damage bonus
+    document.querySelectorAll('#character-sheet-container .roll-damage-btn').forEach(button => {
+      button.onclick = () => this.rollDamage(button);
+    });
+
+    // Derived values follow the characteristics (hit points, magic, Sanity, movement, build,
+    // damage bonus, Dodge, own language), as long as they still are what those gave
+    this.sheet.derivedBasis = this.currentDerivedValues();
+    const followInputs = [
+      ...document.querySelectorAll('#character-sheet-container input[data-char][data-field="value"]'),
+      document.querySelector('#character-sheet-container input[data-info="age"]'),
+      this.skillValueInput(skillKey(this.sheet.draft.skills, 'cthulhuMythos'))
+    ].filter(Boolean);
+    followInputs.forEach(input => input.addEventListener('input', () => this.followDerivedValues()));
+
     // Add skill buttons
     const addSkillBtns = document.querySelectorAll('.add-skill-btn');
     addSkillBtns.forEach(btn => {
@@ -1159,6 +1200,175 @@ class CharacterSheet {
     });
   }
 
+  // The value field of a simple skill on the open sheet, or null
+  skillValueInput(rawSkillName, index = null) {
+    if (!rawSkillName) return null;
+    const container = document.getElementById('character-sheet-container');
+    const name = CSS.escape(rawSkillName);
+    return index === null
+      ? container?.querySelector(`.skill-item:not(.skill-array-item) input[data-skill="${name}"][data-field="value"]`) || null
+      : container?.querySelector(`.skill-array-item input[data-skill="${name}"][data-index="${index}"][data-field="value"]`) || null;
+  }
+
+  // What the characteristics on the form give (see characterRules.js)
+  currentDerivedValues() {
+    const container = document.getElementById('character-sheet-container');
+    const number = (input) => parseInt(input?.value) || 0;
+    const char = (name) => number(container.querySelector(`input[data-char="${name}"][data-field="value"]`));
+    return derivedValues({
+      str: char('strength'),
+      con: char('constitution'),
+      siz: char('size'),
+      dex: char('dexterity'),
+      pow: char('power'),
+      edu: char('education'),
+      age: number(container.querySelector('input[data-info="age"]')),
+      mythos: number(this.skillValueInput(skillKey(this.sheet?.draft.skills, 'cthulhuMythos')))
+    });
+  }
+
+  // A characteristic, the age or Cthulhu Mythos changed: each derived value that still is what
+  // the old values gave takes the new one; one changed by hand (wounds, lost Sanity, a Keeper's
+  // ruling) stays. Dodge and the own language also follow while they are still 0.
+  followDerivedValues() {
+    const sheet = this.sheet;
+    const container = document.getElementById('character-sheet-container');
+    if (!sheet?.base || !container) return;
+
+    const before = sheet.derivedBasis;
+    const after = this.currentDerivedValues();
+    sheet.derivedBasis = after;
+    if (!before) return;
+
+    const follow = (input, oldValue, newValue, { whileZero = false, same = (a, b) => a === b } = {}) => {
+      if (!input || String(oldValue) === String(newValue) && !whileZero) return;
+      const current = input.value.trim();
+      if (same(current, String(oldValue)) || (whileZero && (current === '' || current === '0'))) {
+        input.value = newValue;
+      }
+    };
+    const field = (name) => container.querySelector(`[data-derived="${name}"]`);
+
+    follow(field('hp-max'), before.hitPoints, after.hitPoints);
+    follow(field('hp-current'), before.hitPoints, after.hitPoints);
+    follow(field('mp-max'), before.magicPoints, after.magicPoints);
+    follow(field('mp-current'), before.magicPoints, after.magicPoints);
+    follow(field('sanity-current'), before.startingSanity, after.startingSanity);
+    follow(field('sanity-max'), before.maxSanity, after.maxSanity);
+    follow(field('movement'), before.movementRate, after.movementRate);
+    follow(field('build'), before.build, after.build);
+    follow(field('damage-bonus'), before.damageBonus, localizeDice(after.damageBonus), {
+      same: (a, b) => normalizeDamageBonus(a) === normalizeDamageBonus(b)
+    });
+
+    // Starting Sanity is not a field: it lives in the sheet's data and its note
+    const sanity = sheet.draft.derivedAttributes?.sanityPoints;
+    if (sanity && Number(sanity.startingValue) === before.startingSanity && before.startingSanity !== after.startingSanity) {
+      sanity.startingValue = after.startingSanity;
+      const note = container.querySelector('[data-derived-note="starting-sanity"]');
+      if (note) note.textContent = i18n.t('room.startingSanity', { value: after.startingSanity });
+    }
+
+    // Skills whose starting value is a characteristic's
+    for (const [id, oldValue, newValue] of [['dodge', before.dodge, after.dodge], ['languageOwn', before.languageOwn, after.languageOwn]]) {
+      const input = this.skillValueInput(skillKey(sheet.draft.skills, id));
+      const valueBefore = input?.value;
+      follow(input, oldValue, newValue, { whileZero: true });
+      if (input && input.value !== valueBefore) input.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+  }
+
+  // A check from the sheet: the reader picks bonus or penalty dice (and for Sanity, the loss),
+  // and d100 is rolled against the value the sheet shows now, saved or not
+  async rollFromSheet(characterId, button) {
+    const container = document.getElementById('character-sheet-container');
+    const kind = button.dataset.rollKind;
+    const rawLabel = button.dataset.rollLabel;
+    const index = button.dataset.rollIndex === undefined ? null : Number(button.dataset.rollIndex);
+
+    let valueInput = null;
+    let label = null;
+    if (kind === 'characteristic') {
+      valueInput = container.querySelector(`input[data-char="${CSS.escape(rawLabel)}"][data-field="value"]`);
+      label = rawLabel;
+    } else if (kind === 'skill') {
+      valueInput = this.skillValueInput(rawLabel, index);
+      const specialty = index === null ? '' : valueInput?.closest('.skill-array-item')?.querySelector('.skill-specialty')?.value.trim();
+      label = specialty ? `${rawLabel}: ${specialty}` : rawLabel;
+    } else if (kind === 'sanity') {
+      valueInput = container.querySelector('[data-derived="sanity-current"]');
+    } else if (kind === 'luck') {
+      valueInput = container.querySelector('[data-derived="luck-current"]');
+    }
+    if (!valueInput) return;
+
+    const check = await this.askCheck({ kind, label, value: parseInt(valueInput.value) || 0 });
+    if (!check || !this.currentRoom || this.sheet?.characterId !== characterId) return;
+
+    socketClient.rollDice(this.currentRoom.id, { check: { ...check, characterId } }, { hidden: hiddenRollChosen() });
+  }
+
+  // The check's dialog: the value (to roll against half of it, say), bonus or penalty dice,
+  // and for Sanity the loss on success/failure. Returns the check, or null if cancelled.
+  async askCheck({ kind, label, value }) {
+    const form = document.createElement('div');
+    form.className = 'roll-dialog-form';
+
+    const extraOptions = [
+      [2, 'dice.bonus2'], [1, 'dice.bonus1'], [0, 'dice.noExtraDice'], [-1, 'dice.penalty1'], [-2, 'dice.penalty2']
+    ].map(([extra, key]) => `<option value="${extra}"${extra === 0 ? ' selected' : ''}>${esc(i18n.t(key))}</option>`).join('');
+
+    form.innerHTML = `
+      <label class="roll-dialog-field">
+        <span>${esc(i18n.t('dice.checkValue'))}</span>
+        <input type="number" class="roll-value" min="0" max="200" value="${esc(value)}" />
+      </label>
+      <label class="roll-dialog-field">
+        <span>${esc(i18n.t('dice.extraDice'))}</span>
+        <select class="roll-extra">${extraOptions}</select>
+      </label>
+      ${kind === 'sanity' ? `
+      <label class="roll-dialog-field">
+        <span>${esc(i18n.t('dice.sanityLoss'))}</span>
+        <input type="text" class="roll-loss" maxlength="40" placeholder="${esc(i18n.t('dice.sanityLossPlaceholder'))}" />
+      </label>` : ''}
+    `;
+
+    const title = i18n.t('dice.checkTitle', { label: checkLabel({ kind, label }) });
+    const confirmed = await openDialog({ kind: 'custom', title, content: form, okLabel: i18n.t('dice.rollButton') });
+    if (!confirmed) return null;
+
+    const checkValue = parseInt(form.querySelector('.roll-value').value);
+    if (!Number.isInteger(checkValue) || checkValue < 0 || checkValue > 200) {
+      showMessage(i18n.t('dice.invalidCheckValue'), 'error');
+      return null;
+    }
+    const extra = Number(form.querySelector('.roll-extra').value) || 0;
+    const loss = form.querySelector('.roll-loss')?.value.trim();
+
+    return {
+      kind,
+      ...(label ? { label } : {}),
+      value: checkValue,
+      bonus: Math.max(0, extra),
+      penalty: Math.max(0, -extra),
+      ...(loss ? { sanityLoss: loss } : {})
+    };
+  }
+
+  // A weapon's damage as the sheet shows it, "DB" (БП) being the character's damage bonus
+  rollDamage(button) {
+    const container = document.getElementById('character-sheet-container');
+    const damage = container.querySelector(`[data-combat="weapon-damage"][data-index="${CSS.escape(button.dataset.index)}"]`)?.value;
+    const damageBonus = container.querySelector('[data-derived="damage-bonus"]')?.value;
+    const expression = expandDamageBonus(damage, damageBonus);
+    if (!expression || !this.currentRoom) {
+      showMessage(i18n.t('dice.noDamage'), 'error');
+      return;
+    }
+    socketClient.rollDice(this.currentRoom.id, { expression }, { hidden: hiddenRollChosen() });
+  }
+
   addSkillToArray(characterId, skillName) {
     const data = this.editDraft(characterId);
     if (!data || !data.skills) return;
@@ -1184,7 +1394,7 @@ class CharacterSheet {
     if (!skills) return;
 
     if (!Array.isArray(skills[skillName]) || skills[skillName].length <= 1) {
-      alert(i18n.t('messages.cannotRemoveLastSkill'));
+      showMessage(i18n.t('messages.cannotRemoveLastSkill'), 'error');
       return;
     }
 
@@ -1219,7 +1429,7 @@ class CharacterSheet {
   removeWeapon(characterId, index) {
     const weapons = this.sheet?.characterId === characterId ? this.sheet.draft.combat?.weapons : null;
     if (!Array.isArray(weapons) || weapons.length <= 1) {
-      alert(i18n.t('messages.cannotRemoveLastWeapon'));
+      showMessage(i18n.t('messages.cannotRemoveLastWeapon'), 'error');
       return;
     }
 
@@ -1315,12 +1525,12 @@ class CharacterSheet {
       if (!file) return;
 
       if (file.size > 5 * 1024 * 1024) {
-        alert(i18n.t('messages.fileTooLarge', { size: 5 }));
+        showMessage(i18n.t('messages.fileTooLarge', { size: 5 }), 'error');
         return;
       }
 
       if (!isRoomImageType(file)) {
-        alert(i18n.t('messages.invalidFileType'));
+        showMessage(i18n.t('messages.invalidFileType'), 'error');
         return;
       }
 
@@ -1339,7 +1549,7 @@ class CharacterSheet {
         this.renderSheet();
       } catch (error) {
         console.error('Failed to upload portrait:', error);
-        alert(uploadErrorMessage(error));
+        showMessage(uploadErrorMessage(error), 'error');
       }
     };
 
@@ -1354,15 +1564,17 @@ class CharacterSheet {
     if (!character) return;
 
     const name = character.character_data?.investigatorInfo?.name || i18n.t('room.unnamedCharacter');
-    if (!confirm(i18n.t('messages.confirmReleaseCharacter', { name }))) return;
+    const room = this.currentRoom;
+    if (!(await confirmDialog(i18n.t('messages.confirmReleaseCharacter', { name }))) || this.currentRoom !== room) return;
 
     try {
-      const { reclaimUntil } = await api.releaseCharacter(this.currentRoom.id, characterId);
+      const { reclaimUntil } = await api.releaseCharacter(room.id, characterId);
       const time = new Date(reclaimUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-      alert(i18n.t('messages.characterReleased', { name, time }));
+      // The host passes this on to the player: it stays until read
+      await noticeDialog(i18n.t('messages.characterReleased', { name, time }));
     } catch (error) {
       console.error('Failed to release character:', error);
-      alert(error.message || i18n.t('messages.failedToReleaseCharacter'));
+      showMessage(error.message || i18n.t('messages.failedToReleaseCharacter'), 'error');
     }
   }
 
@@ -1371,9 +1583,12 @@ class CharacterSheet {
     if (!character) return;
 
     const characterName = character.character_data?.investigatorInfo?.name || i18n.t('room.unnamedCharacter');
-    if (!confirm(i18n.t('messages.confirmDeleteCharacter', { name: characterName }))) {
+    const room = this.currentRoom;
+    if (!(await confirmDialog(i18n.t('messages.confirmDeleteCharacter', { name: characterName }), { danger: true }))) {
       return;
     }
+    // Meanwhile the page may have left the room, or the character may be gone
+    if (this.currentRoom !== room || !this.characters.has(characterId)) return;
 
     try {
       await api.deleteCharacter(this.currentRoom.id, characterId);
@@ -1399,7 +1614,7 @@ class CharacterSheet {
       // Server will broadcast character:deleted event to all users
     } catch (error) {
       console.error('Failed to delete character:', error);
-      alert(i18n.t('messages.failedToDeleteCharacter'));
+      showMessage(i18n.t('messages.failedToDeleteCharacter'), 'error');
     }
   }
 
@@ -1456,7 +1671,7 @@ class CharacterSheet {
         sheet.saving = false;
         this.setSaveButtonBusy(false);
       }
-      alert(i18n.t('messages.failedToSaveCharacter'));
+      showMessage(i18n.t('messages.failedToSaveCharacter'), 'error');
     }
   }
 

@@ -323,12 +323,12 @@ try {
   // An SVG picked anyway is refused in the page
   const svgPath = `${TMP}/evil.svg`;
   writeFileSync(svgPath, SVG);
-  const dialogsBefore = host.dialogs.length;
+  const toastsBefore = (await msgs(host)).length;
   [chooser] = await Promise.all([host.waitForFileChooser(), host.click('#change-resource-btn')]);
   await chooser.accept([svgPath]);
   await sleep(500);
-  const svgDialogs = host.dialogs.slice(dialogsBefore);
-  check('W6 SVG refused in the page', svgDialogs.some(d => d.type === 'alert' && /зображення|image/i.test(d.message)), JSON.stringify(svgDialogs));
+  const svgToasts = (await msgs(host)).slice(toastsBefore);
+  check('W6 SVG refused in the page', svgToasts.some(m => m.type.includes('error') && /зображення|image/i.test(m.text)), JSON.stringify(svgToasts));
   check('W7 picture unchanged after the refusal', (await host.$eval('.resource-transform-container img', el => el.getAttribute('src'))) === hostSrc);
 
   // Background
@@ -364,7 +364,9 @@ try {
   }
   check('W14 host sees the portrait in the character list', await host.waitForFunction(src => [...document.querySelectorAll('.character-list-item img')].some(img => img.getAttribute('src') === src && img.naturalWidth === 400), { timeout: 8000 }, portraitSrc).then(() => true, () => false));
 
-  const errs = [...await msgs(host), ...await msgs(player)].filter(m => m.type.includes('error'));
+  // The SVG's refusal (W6) is the one error expected
+  const errs = [...await msgs(host), ...await msgs(player)]
+    .filter(m => m.type.includes('error') && !svgToasts.some(s => s.text === m.text));
   check('W10 no error toasts', errs.length === 0, JSON.stringify(errs));
 } catch (e) {
   crash(e);

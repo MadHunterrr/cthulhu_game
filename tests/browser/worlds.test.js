@@ -1,7 +1,7 @@
 // Worlds and room names: 404 for a world that does not exist (or an id that cannot be one), 403
 // for someone else's, names checked for type and length, no internal error texts.
 // Run: node tests/browser/worlds.test.js
-import { BASE, check, crash, finish, startServer, launchBrowser, newPage, click } from '../helpers/harness.js';
+import { BASE, check, crash, finish, startServer, launchBrowser, newPage, click, waitMsg, msgs } from '../helpers/harness.js';
 
 async function req(method, path, { body, token } = {}) {
   const headers = { 'Content-Type': 'application/json' };
@@ -110,12 +110,8 @@ try {
     await page.waitForSelector('#world-list [data-action="rename"]');
     page.promptAnswers.push('w'.repeat(101));
     await click(page, '#world-list [data-action="rename"]');
-    const waitAlert = async () => {
-      for (let i = 0; i < 50 && !page.dialogs.some((d) => d.type === 'alert'); i++) await new Promise((r) => setTimeout(r, 100));
-      return page.dialogs.find((d) => d.type === 'alert')?.message;
-    };
-    const alerted = await waitAlert();
-    check('U1 renaming a world with a name too long: the page says so, in Ukrainian', alerted === 'Назва світу має бути не довшою за 100 символів', alerted);
+    const told = await waitMsg(page, 'Назва світу має бути не довшою за 100 символів');
+    check('U1 renaming a world with a name too long: the page says so, in Ukrainian', told, JSON.stringify(await msgs(page)));
     await page.$eval('#new-room-name', (el) => { el.value = ''; });
     await page.type('#new-room-name', 'x'.repeat(120));
     check('U2 the room name field takes at most 100 characters', (await page.$eval('#new-room-name', (el) => el.value.length)) === 100);

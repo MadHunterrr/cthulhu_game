@@ -103,6 +103,11 @@
             <button id="change-password-btn" data-i18n="account.changePasswordButton">Change password</button>
             <p class="account-note" data-i18n="account.changePasswordNote">You stay signed in here; your other devices are signed out.</p>
           </div>
+          <div class="account-form">
+            <h3 data-i18n="account.signOutEverywhereTitle">Sign out everywhere</h3>
+            <p class="account-note" data-i18n="account.signOutEverywhereNote">Ends the session on every device, this one too: for a lost phone or a computer others use.</p>
+            <button id="sign-out-everywhere-btn" data-i18n="account.signOutEverywhereButton">Sign out everywhere</button>
+          </div>
           <div class="account-form account-danger">
             <h3 data-i18n="account.deleteTitle">Delete account</h3>
             <p class="account-note" data-i18n="account.deleteNote">Your worlds and rooms are deleted with it.</p>
@@ -207,6 +212,14 @@
                 <div id="dice-buttons" class="dice-buttons">
                   <!-- Dice buttons will be generated here -->
                 </div>
+                <div id="dice-expression" class="dice-expression">
+                  <input type="text" id="dice-expression-input" maxlength="60" autocomplete="off" data-i18n-placeholder="dice.expressionPlaceholder" data-i18n-title="dice.expressionTitle" placeholder="3d6×5, 2d6+6…" title="Dice to roll" />
+                  <button type="button" id="dice-expression-btn" class="btn-small" data-i18n="dice.rollButton">Roll</button>
+                </div>
+                <label id="hidden-roll-control" class="hidden-roll-control hidden" data-i18n-title="dice.hiddenTitle" title="Only you see the result">
+                  <input type="checkbox" id="hidden-roll-checkbox" />
+                  <span data-i18n="dice.hiddenRoll">Hidden roll</span>
+                </label>
               </div>
               <div id="dice-results"></div>
               <button id="clear-dice-results-btn" style="display: none;" data-i18n="room.clearDiceResults">Clear Results</button>

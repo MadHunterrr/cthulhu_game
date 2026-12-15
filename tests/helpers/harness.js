@@ -240,6 +240,47 @@ export async function launchBrowser() {
   return puppeteer.launch({ executablePath: path, headless: true, args: ['--no-first-run'] });
 }
 
+// The page asks with its own dialogs (client/dialogs.js), not the browser's alert, confirm and
+// prompt. This hands each of them to the page's 'dialog' listeners as if it were the browser's:
+// d.type(), d.message(), d.accept(text) and d.dismiss() work the same, and d.appDialog is true
+// (a dialog of the browser's own has none). Dialogs with a form of their own (kind "custom",
+// such as a check's) are left to the test. Call it before the page's first goto.
+let appDialogCount = 0;
+export async function answerAppDialogs(page) {
+  await page.exposeFunction('__appDialogOpened', (id, kind, message) => {
+    const inPage = (fn, ...args) => page.evaluate(fn, id, ...args).catch(() => {});
+    const dialog = {
+      appDialog: true,
+      type: () => kind,
+      message: () => message,
+      defaultValue: () => '',
+      accept: (value) => inPage((dialogId, text) => {
+        const el = document.querySelector(`[data-test-dialog="${dialogId}"]`);
+        if (!el) return;
+        const field = el.querySelector('.app-dialog-input');
+        if (field && text !== undefined && text !== null) field.value = text;
+        el.querySelector('.app-dialog-ok').click();
+      }, value),
+      dismiss: () => inPage((dialogId) => {
+        const el = document.querySelector(`[data-test-dialog="${dialogId}"]`);
+        el?.querySelector('.app-dialog-cancel, .app-dialog-ok')?.click();
+      })
+    };
+    page.emit('dialog', dialog);
+  });
+  await page.evaluateOnNewDocument((prefix) => {
+    let count = 0;
+    new MutationObserver((records) => records.forEach((r) => r.addedNodes.forEach((n) => {
+      const el = n.querySelector?.('.app-dialog[data-dialog-kind]');
+      if (!el || el.dataset.dialogKind === 'custom') return;
+      el.dataset.testDialog = `${prefix}-${++count}`;
+      const message = el.querySelector('.app-dialog-message')?.textContent
+        || el.querySelector('.app-dialog-title')?.textContent || '';
+      window.__appDialogOpened(el.dataset.testDialog, el.dataset.dialogKind, message);
+    }))).observe(document, { childList: true, subtree: true });
+  }, `d${++appDialogCount}`);
+}
+
 export async function newPage(browser, label) {
   pagesOpened = true;
   const context = await browser.createBrowserContext();
@@ -248,10 +289,11 @@ export async function newPage(browser, label) {
   page.dialogs = [];
   page.promptAnswers = [];
   page.on('dialog', async (d) => {
-    page.dialogs.push({ type: d.type(), message: d.message() });
+    page.dialogs.push({ type: d.type(), message: d.message(), native: !d.appDialog });
     if (d.type() === 'prompt') await d.accept(page.promptAnswers.shift() ?? '');
     else await d.accept();
   });
+  await answerAppDialogs(page);
   page.on('pageerror', (e) => pageErrors.push(`${label}: ${e.message}`));
   page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(`${label}: ${m.text()}`); });
   // Keep every toast message (they disappear after 5 s)

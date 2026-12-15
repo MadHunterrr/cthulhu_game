@@ -1,0 +1,2 @@
+# Shell scripts run on Linux servers and in containers: always LF, whatever the checkout
+*.sh text eol=lf

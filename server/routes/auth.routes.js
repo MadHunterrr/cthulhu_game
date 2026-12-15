@@ -134,6 +134,30 @@ const checkAccountPassword = async (req, res, password) => {
   return true;
 };
 
+// A fresh token for this session, so that it does not run out while the account is in use
+// (see renewUserToken). The moment the request came is taken before its token is checked.
+const noteArrival = (req, res, next) => {
+  req.receivedAt = Date.now();
+  next();
+};
+
+router.post('/renew', noteArrival, authenticateToken, (req, res) => {
+  res.json({ token: authService.renewUserToken(req.tokenPayload, req.receivedAt) });
+});
+
+// Sign out everywhere: every session of the account ends, this one too (a lost phone, a
+// computer someone else may use)
+router.post('/sign-out-everywhere', authenticateToken, async (req, res) => {
+  try {
+    await authService.endAllSessions(req.user.id);
+    await endUserConnectionsSafe(req.user.id);
+    res.json({ message: 'Signed out everywhere' });
+  } catch (error) {
+    logger.error('Sign out everywhere error:', error);
+    res.status(HTTP_STATUS.INTERNAL_SERVER_ERROR).json({ error: 'Failed to sign out everywhere' });
+  }
+});
+
 // Change the password: { currentPassword, newPassword }. Every session of the account ends,
 // on other devices too; this page gets a new token.
 router.put('/password', authenticateToken, async (req, res) => {

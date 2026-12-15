@@ -59,7 +59,57 @@ export const en = {
     failedToChangePassword: "Failed to change the password",
     enterPassword: "Enter your password",
     deleted: "Account deleted",
-    failedToDelete: "Failed to delete the account"
+    failedToDelete: "Failed to delete the account",
+    signOutEverywhereTitle: "Sign out everywhere",
+    signOutEverywhereNote: "Signs out every device and browser where this account is open, this one included.",
+    signOutEverywhereButton: "Sign out everywhere",
+    signOutEverywhereConfirm: "Sign out on every device, this one included?",
+    signedOutEverywhere: "Signed out on every device",
+    failedToSignOutEverywhere: "Failed to sign out everywhere"
+  },
+
+  // The page's own dialogs
+  dialog: {
+    ok: "OK",
+    cancel: "Cancel"
+  },
+
+  // Rolls: checks, dice expressions and hidden rolls
+  dice: {
+    expressionPlaceholder: "3d6×5, 2d6+6, 1d3+1d4",
+    expressionTitle: "Several dice and numbers: 3d6×5, 2d6+6, 1d3+1d4, 1d100-10",
+    rollButton: "Roll",
+    hiddenRoll: "Hidden",
+    hiddenTitle: "Only you see the result",
+    hiddenMark: "hidden",
+    enterExpression: "Enter the dice, e.g. 3d6×5 or 2d6+6",
+    levels: {
+      critical_success: "Critical success",
+      extreme_success: "Extreme success",
+      hard_success: "Hard success",
+      success: "Success",
+      failure: "Failure",
+      critical_failure: "Fumble"
+    },
+    valueCheck: "Check",
+    bonusDice: "bonus dice: {count}",
+    penaltyDice: "penalty dice: {count}",
+    sanityLossResult: "Sanity loss {expression}: {total}",
+    lossMaximum: "(maximum)",
+    rollCheckTitle: "Roll a check",
+    rollDamageTitle: "Roll the damage",
+    checkTitle: "Check: {label}",
+    checkValue: "Value",
+    extraDice: "Extra dice",
+    bonus2: "Two bonus dice",
+    bonus1: "One bonus die",
+    noExtraDice: "None",
+    penalty1: "One penalty die",
+    penalty2: "Two penalty dice",
+    sanityLoss: "Sanity loss (success/failure)",
+    sanityLossPlaceholder: "0/1d4",
+    invalidCheckValue: "Enter a value from 0 to 200",
+    noDamage: "This weapon has no damage to roll"
   },
   
   // Room Selection
@@ -257,7 +307,8 @@ export const en = {
     investigatorNotes: "Investigator Notes",
     keeperNotes: "Keeper Notes",
     investigatorNotesPlaceholder: "Personal notes and observations",
-    keeperNotesPlaceholder: "Notes visible only to the Keeper"
+    keeperNotesPlaceholder: "Notes visible only to the Keeper",
+    derivedHint: "Derived attributes follow the characteristics until you change them by hand."
   },
   
   // Messages
@@ -293,8 +344,8 @@ export const en = {
     fileTooLarge: "File size must be at most {size} MB",
     invalidFileType: "Please select an image file",
     removeImageConfirm: "Remove this image?",
-    enterDiceValue: "Enter dice value (number only, e.g., 100 for d100):",
-    invalidDiceValue: "Please enter a valid number",
+    enterDiceValue: "Enter the number of sides, from 2 to {max} (e.g. 100 for d100):",
+    invalidDiceValue: "Enter a whole number from 2 to {max}",
     diceAlreadyExists: "This dice already exists",
     cannotRemoveLastDice: "Cannot remove the last dice",
     selectDiceFirst: "Please select a dice first",
@@ -331,6 +382,7 @@ export const en = {
     confirmRemoveImage: "Remove this image?",
     confirmResetIcons: "Reset all player icons? This will clear old positions and recreate them for all active participants.",
     failedToSaveConfig: "Failed to save room configuration",
+    configChangedElsewhere: "The room was changed on another page. Its current state is loaded; make your change again.",
     armorNone: "None"
   }
 };

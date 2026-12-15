@@ -27,8 +27,12 @@ export const SOCKET_EVENTS = {
   ROOM_REMOVED: 'room:removed',
   // Server → the host's pages in the room: { roomId, roomKey }, the room's new key
   ROOM_KEY_CHANGED: 'room:keyChanged',
-  // Server → the pages of an account whose sessions ended (password changed, account deleted)
+  // Server → the pages of an account whose sessions ended (password changed, account deleted,
+  // signed out everywhere)
   SESSION_ENDED: 'session:ended',
+  // Server → the host's pages in the room: { roomId, revision }, the host saved the room's config
+  // (on this page or another): pages with an older revision fetch it
+  ROOM_CONFIG_CHANGED: 'room:configChanged',
 
   // Scene management
   SCENE_CHANGE: 'scene:change',
@@ -58,8 +62,12 @@ export const DICE_TYPES = {
   D4: 'd4'
 };
 
+// Levels of success of a d100 check (Call of Cthulhu 7th edition): critical (01), extreme (a fifth
+// of the value or less), hard (half or less), regular, failure and fumble (critical_failure)
 export const ROLL_RESULT_TYPES = {
   CRITICAL_SUCCESS: 'critical_success',
+  EXTREME_SUCCESS: 'extreme_success',
+  HARD_SUCCESS: 'hard_success',
   SUCCESS: 'success',
   FAILURE: 'failure',
   CRITICAL_FAILURE: 'critical_failure'

@@ -72,6 +72,7 @@ export const authenticateToken = async (req, res, next) => {
     }
 
     req.user = userFrom(decoded);
+    req.tokenPayload = decoded;
     next();
   } catch (error) {
     next(error);

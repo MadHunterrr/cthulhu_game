@@ -1,7 +1,9 @@
 import jwt from 'jsonwebtoken';
 import { config } from '../config.js';
 
-const USER_TOKEN_EXPIRY = '24h';
+// A session ends after 30 days without use: pages renew their token while in use (POST
+// /api/auth/renew), and a password change or "sign out everywhere" ends it at once
+const USER_TOKEN_EXPIRY = '30d';
 const GUEST_TOKEN_EXPIRY = '30d';
 const GUEST_TOKEN_TYPE = 'guest';
 

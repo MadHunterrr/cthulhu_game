@@ -338,20 +338,21 @@ export const getRoomConfig = async (roomId) => {
   return result.rows[0].config;
 };
 
-// Runs write(client, storedConfig) on the room's row under a lock, so that changes arriving
-// together (the host's save, a token moved, the dice permission) each see what the other left
+// Runs write(client, storedConfig, configRevision) on the room's row under a lock, so that
+// changes arriving together (the host's save, a token moved, the dice permission) each see
+// what the other left
 const withLockedConfig = async (roomId, write) => {
   const client = await db.getClient();
 
   try {
     await client.query('BEGIN');
 
-    const current = await client.query('SELECT config FROM rooms WHERE id = $1 FOR UPDATE', [roomId]);
+    const current = await client.query('SELECT config, config_revision FROM rooms WHERE id = $1 FOR UPDATE', [roomId]);
     if (current.rows.length === 0) {
       throw new Error('Room not found');
     }
 
-    const result = await write(client, current.rows[0].config || {});
+    const result = await write(client, current.rows[0].config || {}, current.rows[0].config_revision);
     await client.query('COMMIT');
     return result;
   } catch (error) {
@@ -411,16 +412,33 @@ export const keepServerOwnedFields = (previous, incoming) => {
   return incoming;
 };
 
+// The host's page saved on top of an older config than the stored one: another of the host's
+// pages (a second device, a tab left open) saved in between. revision: the stored one.
+export class ConfigConflictError extends Error {
+  constructor(revision) {
+    super('The room was changed on another page');
+    this.revision = revision;
+  }
+}
+
 // Saves a new config from the host's page and returns the one it replaced.
 // Fields the server keeps (see keepServerOwnedFields) are written into config itself.
-// Returns { previousConfig, room }.
-export const replaceRoomConfig = (roomId, config) =>
-  withLockedConfig(roomId, async (client, previousConfig) => {
+// baseRevision: the config_revision the page's copy came from. If another save came in
+// between, nothing is saved and a ConfigConflictError is thrown. Pages from before revisions
+// existed send none and are not checked.
+// Returns { previousConfig, room } (room: id, host_id, updated_at, config_revision).
+export const replaceRoomConfig = (roomId, config, baseRevision = null) =>
+  withLockedConfig(roomId, async (client, previousConfig, revision) => {
+    if (baseRevision !== null && baseRevision !== revision) {
+      throw new ConfigConflictError(revision);
+    }
+
     keepServerOwnedFields(previousConfig, config);
 
     // clock_timestamp(): taken after the lock, so later saves get later times
     const result = await client.query(
-      'UPDATE rooms SET config = $1, updated_at = clock_timestamp() WHERE id = $2 RETURNING id, host_id, updated_at',
+      `UPDATE rooms SET config = $1, updated_at = clock_timestamp(), config_revision = config_revision + 1
+       WHERE id = $2 RETURNING id, host_id, updated_at, config_revision`,
       [config, roomId]
     );
 
